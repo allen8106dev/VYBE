@@ -6,6 +6,9 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.allen.vybe.domain.Source
 import com.allen.vybe.domain.Track
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.Dispatchers
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -16,10 +19,11 @@ class MusePreferences(context: Context) {
     private val searches = stringPreferencesKey("recent_searches")
     private val recentSearchTracks = stringPreferencesKey("recent_search_tracks")
     private val autoplayKey = booleanPreferencesKey("autoplay_suggestions")
-    val autoplay = store.data.map { it[autoplayKey] ?: true }
+    val autoplay = store.data.map { it[autoplayKey] ?: true }.distinctUntilChanged()
     suspend fun autoplay(value: Boolean) { store.edit { it[autoplayKey] = value } }
-    val reducedMotion = store.data.map { it[motion] ?: false }
-    val recentSearches = store.data.map { decodeRecentTracks(it[recentSearchTracks]) }
+    val reducedMotion = store.data.map { it[motion] ?: false }.distinctUntilChanged()
+    val recentSearches = store.data.map { it[recentSearchTracks] }.distinctUntilChanged()
+        .map(::decodeRecentTracks).flowOn(Dispatchers.Default)
     suspend fun reduceMotion(value: Boolean) { store.edit { it[motion] = value } }
     suspend fun recordSearch(track: Track) {
         if (!track.available || !track.id.matches(Regex("[A-Za-z0-9_-]{11}"))) return

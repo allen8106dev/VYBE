@@ -2,6 +2,18 @@ package com.allen.vybe
 
 import android.content.Intent
 import androidx.core.net.toUri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -36,8 +48,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 fun MuseApp(vm: MuseViewModel,onConnect: ()->Unit,onDisconnect: ()->Unit,incomingSearch: Int=0,incomingVoice: Int=0) {
     var screens by rememberSaveable {mutableStateOf(listOf("home"))}
     val route=screens.last()
+    var navigationDirection by rememberSaveable { mutableIntStateOf(1) }
     val screenState=rememberSaveableStateHolder()
     val engine by vm.music.engine.collectAsStateWithLifecycle()
+    val reducedMotion by vm.reducedMotion.collectAsStateWithLifecycle()
     val presence=remember { BrowserPlaybackService.state.map { it.videoId.isNotEmpty() }.distinctUntilChanged() }
     val active by presence.collectAsStateWithLifecycle(initialValue=BrowserPlaybackService.latest.videoId.isNotEmpty())
     val message by vm.message.collectAsStateWithLifecycle()
@@ -53,10 +67,17 @@ fun MuseApp(vm: MuseViewModel,onConnect: ()->Unit,onDisconnect: ()->Unit,incomin
     var consent by rememberSaveable { mutableStateOf(false) }
     fun go(path: String) {
         if(path==route)return
+        val topLevel = listOf("home", "search", "library")
+        navigationDirection = when {
+            path in screens -> -1
+            route in topLevel && path in topLevel -> topLevel.indexOf(path).compareTo(topLevel.indexOf(route))
+            path in topLevel -> -1
+            else -> 1
+        }
         if(route=="search")vm.resetSearch()
         screens=if(path in setOf("home","search","library"))listOf("home")+(if(path=="home")emptyList() else listOf(path)) else screens+path
     }
-    fun back(){if(route=="search")vm.resetSearch();screens=if(screens.size>1)screens.dropLast(1) else listOf("home")}
+    fun back(){navigationDirection=-1;if(route=="search")vm.resetSearch();screens=if(screens.size>1)screens.dropLast(1) else listOf("home")}
     BackHandler(screens.size>1){back()}
     fun open(url: String) { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW,url.toUri())) }.onFailure { vm.notify("No app can open this link.") } }
     LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it);vm.clearMessage() } }
@@ -81,39 +102,89 @@ fun MuseApp(vm: MuseViewModel,onConnect: ()->Unit,onDisconnect: ()->Unit,incomin
     }
     Box(Modifier.fillMaxSize()) {
         BrowserEngineHost(engine)
-        Scaffold(snackbarHost={SnackbarHost(snackbar)},bottomBar={
-            if(route!="browser-player"&&route!="queue"&&route!="browser")Column {
-                if(active)ConnectedBrowserMiniPlayer({go("browser-player")},vm.music::command,vm)
-                NavigationBar(containerColor=MaterialTheme.colorScheme.background,tonalElevation=0.dp) {
-                    listOf(Triple("home","Home",Icons.Rounded.Home),Triple("search","Search",Icons.Rounded.Search),Triple("library","Your library",Icons.Rounded.LibraryMusic)).forEach { (path,label,icon)->
-                        NavigationBarItem(selected=route==path,onClick={go(path)},icon={Icon(icon,label)},label={Text(label)})
+            AnimatedContent(
+                targetState=route,
+                contentKey={it=="browser-player"||it=="queue"||it=="browser"},
+                modifier=Modifier.fillMaxSize(),
+                transitionSpec={
+                    if(reducedMotion) return@AnimatedContent (fadeIn(tween(0)) togetherWith fadeOut(tween(0))).using(null)
+                    val direction=navigationDirection
+                    (when {
+                        targetState=="browser-player" && initialState!="browser-player" && direction>0 ->
+                            (fadeIn(tween(190,easing=FastOutSlowInEasing))+slideInVertically(tween(240,easing=FastOutSlowInEasing)){it}) togetherWith
+                                fadeOut(tween(80,easing=FastOutLinearInEasing))
+                        initialState=="browser-player" && targetState!="browser-player" && direction<0 ->
+                            fadeIn(tween(100,easing=FastOutSlowInEasing)) togetherWith
+                                (fadeOut(tween(80,easing=FastOutLinearInEasing))+slideOutVertically(tween(220,easing=FastOutLinearInEasing)){it})
+                        else -> {
+                            val enterOffset={ width: Int -> direction*width/18 }
+                            val exitOffset={ width: Int -> -direction*width/18 }
+                            (fadeIn(tween(160,easing=FastOutSlowInEasing))+slideInHorizontally(tween(190,easing=FastOutSlowInEasing),enterOffset)) togetherWith
+                                (fadeOut(tween(80,easing=FastOutLinearInEasing))+slideOutHorizontally(tween(110,easing=FastOutLinearInEasing),exitOffset))
+                        }
+                    }).using(null)
+                },
+                label="screen transition"
+            ) { scene ->
+                // Each animated destination keeps its own viewport for the entire transition.
+                // Removing the bottom bar must not resize an entering artwork/lyrics screen.
+                Scaffold(snackbarHost={if(scene==route)SnackbarHost(snackbar)},bottomBar={
+                    if(scene!="browser-player"&&scene!="queue"&&scene!="browser") Column {
+                        AnimatedVisibility(
+                            visible=active,
+                            enter=fadeIn(tween(if(reducedMotion)0 else 150))+slideInVertically(tween(if(reducedMotion)0 else 180,easing=FastOutSlowInEasing)){it/5},
+                            exit=fadeOut(tween(if(reducedMotion)0 else 100))+slideOutVertically(tween(if(reducedMotion)0 else 140,easing=FastOutLinearInEasing)){it/5}
+                        ) {
+                            ConnectedBrowserMiniPlayer({go("browser-player")},vm.music::command,vm)
+                        }
+                        NavigationBar(containerColor=MaterialTheme.colorScheme.background,tonalElevation=0.dp) {
+                            listOf(Triple("home","Home",Icons.Rounded.Home),Triple("search","Search",Icons.Rounded.Search),Triple("library","Your library",Icons.Rounded.LibraryMusic)).forEach { (path,label,icon)->
+                                NavigationBarItem(selected=scene==path,onClick={go(path)},icon={Icon(icon,label)},label={Text(label)})
+                            }
+                        }
                     }
+                }) { padding ->
+                Box(Modifier.fillMaxSize().padding(padding).background(MaterialTheme.colorScheme.background)) {
+                AnimatedContent(
+                    targetState=scene,
+                    transitionSpec={
+                        if(reducedMotion) (fadeIn(tween(0)) togetherWith fadeOut(tween(0))).using(null)
+                        else {
+                            val direction=navigationDirection
+                            ((fadeIn(tween(160,easing=FastOutSlowInEasing))+slideInHorizontally(tween(190,easing=FastOutSlowInEasing)){direction*it/18}) togetherWith
+                                (fadeOut(tween(80,easing=FastOutLinearInEasing))+slideOutHorizontally(tween(110,easing=FastOutLinearInEasing)){-direction*it/18})).using(null)
+                        }
+                    },
+                    modifier=Modifier.fillMaxSize(),label="destination transition"
+                ) { destination ->
+                screenState.SaveableStateProvider(destination) {
+                when {
+                    destination=="home" -> HomeScreen(vm,{go("settings")},{query->if(query.isNotBlank())vm.search(query);go("search")},play,{options=it},{tab->if(tab=="Liked songs")go("liked") else go("library")},voiceSearch)
+                    destination=="search" -> SearchScreen(vm,play,{options=it},{open("https://www.youtube.com/channel/$it")},{go("settings")},onVoice=voiceSearch)
+                    destination=="library" -> LibraryScreen(vm,{go("playlist/${it.id}/${it.cloud}")},{go("liked")},{go("settings")})
+                    destination=="liked" -> LikedSongsScreen(vm,::back,{options=it})
+                    destination.startsWith("playlist/") -> {
+                        val parts=destination.split('/')
+                        LaunchedEffect(destination) {vm.select(parts.getOrElse(1){""},parts.getOrElse(2){"false"}=="true")}
+                        PlaylistScreen(vm,::back,{tracks,index,shuffle->vm.play(tracks,index,shuffle,stopAtEnd=true)},{options=it},{go("search")})
+                    }
+                    destination=="browser-player" -> ConnectedBrowserPlayerScreen(engine,::back,{options=it},{go("queue")},vm,{adding=it})
+                    destination=="queue" -> MusicQueueScreen(engine,::back)
+                    destination=="settings" -> SettingsScreen(vm,::back,{consent=true},onDisconnect,{go("browser")},::open)
+                    destination=="browser" -> BrowserScreen(::back)
                 }
             }
-        }) { padding ->
-            Box(Modifier.fillMaxSize().padding(padding).background(MaterialTheme.colorScheme.background)) {
-            screenState.SaveableStateProvider(route) {
-                when {
-                    route=="home" -> HomeScreen(vm,{go("settings")},{query->if(query.isNotBlank())vm.search(query);go("search")},play,{options=it},{tab->if(tab=="Liked songs")go("liked") else go("library")},voiceSearch)
-                    route=="search" -> SearchScreen(vm,play,{options=it},{open("https://www.youtube.com/channel/$it")},{go("settings")},onVoice=voiceSearch)
-                    route=="library" -> LibraryScreen(vm,{go("playlist/${it.id}/${it.cloud}")},{go("liked")},{go("settings")})
-                    route=="liked" -> LikedSongsScreen(vm,::back,{options=it})
-                    route.startsWith("playlist/") -> {
-                        val parts=route.split('/')
-                        LaunchedEffect(route) {vm.select(parts.getOrElse(1){""},parts.getOrElse(2){"false"}=="true")}
-                        PlaylistScreen(vm,::back,{tracks,index,shuffle->vm.play(tracks,index,shuffle)},{options=it},{go("search")})
-                    }
-                    route=="browser-player" -> ConnectedBrowserPlayerScreen(engine,::back,{options=it},{go("queue")},vm,{adding=it})
-                    route=="queue" -> MusicQueueScreen(engine,::back)
-                    route=="settings" -> SettingsScreen(vm,::back,{consent=true},onDisconnect,{go("browser")},::open)
-                    route=="browser" -> BrowserScreen(::back)
-                }
             }
             }
         }
+        }
     }
     options?.let { track -> SongActions(vm,track,{options=null},{adding=track;options=null}) { selected ->
-        if(route=="search")play(selected) else vm.play(listOf(selected))
+        if(route=="search")play(selected)
+        else if(route.startsWith("playlist/")) {
+            val tracks=vm.selected.value.tracks.takeIf { songs->songs.any { it.id==selected.id } } ?: listOf(selected)
+            vm.play(tracks,tracks.indexOfFirst { it.id==selected.id }.coerceAtLeast(0),stopAtEnd=true)
+        } else vm.play(listOf(selected))
     } }
     adding?.let { AddToPlaylistDialog(vm,it){adding=null} }
     if(consent)AlertDialog(onDismissRequest={consent=false},title={Text("Connect YouTube")},text={Text("Connect your Google account to search YouTube and manage your playlists. Your local likes and playlists stay on this phone. YouTube audio is streamed and is never downloaded. Google authorization and YouTube's terms apply.")},confirmButton={Button(onClick={consent=false;onConnect()}){Text("Continue with Google")}},dismissButton={TextButton(onClick={consent=false}){Text("Cancel")}})
@@ -161,7 +232,7 @@ fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play:
         }
         if(recent.isNotEmpty()) {
             item {SectionTitle("Back in rotation","Your recently played songs")}
-            items(recent.take(8),key={it.id}){track->SavedTrackRow(vm,track,{play(track)},{more(track)})}
+            items(recent.take(8),key={it.id},contentType={"song"}){track->SavedTrackRow(vm,track,{play(track)},{more(track)})}
         }
         if(account.connected) {
             item {
@@ -174,7 +245,7 @@ fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play:
                 if(recommendations.loading)LinearProgressIndicator(Modifier.fillMaxWidth())
                 if(recommendations.tracks.isEmpty()&&!recommendations.loading)Text(recommendations.message ?: "Listen to a song to find more music.",color=Muted,style=MaterialTheme.typography.bodySmall)
             }
-            items(recommendations.tracks.take(8),key={"suggested-${it.id}"}) { track ->
+            items(recommendations.tracks.take(8),key={"suggested-${it.id}"},contentType={"song"}) { track ->
                 SavedTrackRow(vm,track,{vm.play(recommendations.tracks,recommendations.tracks.indexOf(track))},{more(track)})
             }
         }

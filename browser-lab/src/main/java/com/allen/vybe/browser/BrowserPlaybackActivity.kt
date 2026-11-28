@@ -40,9 +40,10 @@ class BrowserPlaybackActivity : Activity() {
         if (state == null) { savedQueue = intent.getStringArrayListExtra("queue"); savedIndex = intent.getIntExtra("index", 0) }
         val target = Intent(this, BrowserPlaybackService::class.java)
         startForegroundService(target); bindService(target, connection, BIND_AUTO_CREATE)
-        handler.post(refresh)
     }
     private fun Int.dp() = (this * resources.displayMetrics.density).toInt()
+    override fun onStart() { super.onStart(); handler.post(refresh) }
+    override fun onStop() { handler.removeCallbacks(refresh); super.onStop() }
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         service?.detach(container); unbindService(connection); service = null

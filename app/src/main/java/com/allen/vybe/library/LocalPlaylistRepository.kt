@@ -4,13 +4,17 @@ import androidx.room.withTransaction
 import com.allen.vybe.data.*
 import com.allen.vybe.domain.*
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class LocalPlaylistRepository(private val db: MuseDatabase) : PlaylistRepository {
     private val dao = db.library()
-    override suspend fun playlists() = dao.playlists().map { MusicPlaylist(it.id, it.title, it.description, dao.entries(it.id).size) }
-    override suspend fun contents(id: String): List<Track> {
+    override suspend fun playlists() = withContext(Dispatchers.Default) {
+        dao.playlistSummaries().map { MusicPlaylist(it.id, it.title, it.description, it.count) }
+    }
+    override suspend fun contents(id: String): List<Track> = withContext(Dispatchers.Default) {
         val entries=dao.entries(id);val songs=dao.songs(entries.map { it.trackId }).associateBy { it.id }
-        return entries.mapNotNull { songs[it.trackId]?.track() }
+        entries.mapNotNull { songs[it.trackId]?.track() }
     }
     override suspend fun create(title: String): String = UUID.randomUUID().toString().also { dao.create(PlaylistEntity(it, validName(title))) }
     suspend fun copy(title: String,description: String,tracks: List<Track>): String = db.withTransaction {

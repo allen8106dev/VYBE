@@ -8,12 +8,17 @@ import android.webkit.*
 import android.widget.FrameLayout
 import java.io.ByteArrayInputStream
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.Executors
 
 /** Main-thread ownership. Interception uses only immutable policies and atomic counters. */
 @SuppressLint("SetJavaScriptEnabled")
 class BrowserSession(context: Context, private val report: (BrowserDiagnostics) -> Unit, private val rendererLost: () -> Unit) : FrameLayout(context) {
     private val requests = AtomicInteger(); private val blocked = AtomicInteger()
     private var closed = false
+    private val storage = Executors.newSingleThreadExecutor { task ->
+        Thread({ android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); task.run() }, "browser-cookie-storage")
+    }
+    private fun flushCookies() { if(!closed) storage.execute { CookieManager.getInstance().flush() } }
     private var current = "https://muse.invalid/lab"
     private val web = WebView(context)
     init {
@@ -48,7 +53,7 @@ class BrowserSession(context: Context, private val report: (BrowserDiagnostics) 
                 return null
             }
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) { current = url; emit("Loading") }
-            override fun onPageFinished(view: WebView, url: String) { CookieManager.getInstance().flush(); emit("Loaded") }
+            override fun onPageFinished(view: WebView, url: String) { flushCookies(); emit("Loaded") }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame) emit("Page failed (${error.errorCode}). Check the address and retry.")
             }
@@ -68,16 +73,17 @@ class BrowserSession(context: Context, private val report: (BrowserDiagnostics) 
     fun back() { if (!closed && web.canGoBack()) web.goBack() }
     fun reload() { if (!closed) web.reload() }
     fun resume() { if (!closed) web.onResume() }
-    fun pause() { if (!closed) { web.onPause(); CookieManager.getInstance().flush() } }
+    fun pause() { if (!closed) { web.onPause(); flushCookies() } }
     fun clearData() {
         if (closed) return
-        CookieManager.getInstance().removeAllCookies(null); CookieManager.getInstance().flush()
+        CookieManager.getInstance().removeAllCookies { flushCookies() }
         WebStorage.getInstance().deleteAllData(); web.clearCache(true); web.clearHistory()
         emit("Browser cookies, history and cache cleared")
     }
     fun close() {
         if (closed) return
         closed = true; web.stopLoading(); web.webChromeClient = null; web.webViewClient = WebViewClient()
+        storage.shutdown()
         removeView(web); web.destroy()
     }
     private fun response(mime: String, text: String, status: Int = 200, reason: String = "OK") = WebResourceResponse(mime, "UTF-8", status, reason, mapOf("Cache-Control" to "no-store", "Content-Security-Policy" to "default-src 'none'; img-src https://tracker.muse.invalid; style-src 'unsafe-inline'"), ByteArrayInputStream(text.toByteArray()))

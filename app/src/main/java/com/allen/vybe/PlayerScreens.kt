@@ -19,12 +19,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.allen.vybe.browser.*
 import com.allen.vybe.designsystem.*
 
-fun timeLabel(milliseconds: Long): String {val seconds=milliseconds.coerceAtLeast(0)/1000;return "%d:%02d".format(seconds/60,seconds%60)}
+fun timeLabel(milliseconds: Long): String {val seconds=milliseconds.coerceAtLeast(0)/1000;return "${seconds/60}:${(seconds%60).toString().padStart(2,'0')}"}
 fun songCount(count: Int)="$count ${if(count==1)"song" else "songs"}"
 
 @Composable
 fun MusicQueueScreen(engine: BrowserPlaybackService?,back: ()->Unit) {
-    val player by BrowserPlaybackService.state.collectAsStateWithLifecycle()
+    val player by BrowserPlaybackService.presentation.collectAsStateWithLifecycle(initialValue = BrowserPlaybackService.latest.presentation())
     var menu by remember{mutableStateOf<Int?>(null)}
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         item{PageTitle("Your queue","${songCount(player.count)} · Your listening session",back)}
@@ -37,7 +37,7 @@ fun MusicQueueScreen(engine: BrowserPlaybackService?,back: ()->Unit) {
         if(player.songs.isEmpty())item{EmptyState("Room for your next favourite","Use a song's menu to add it to your queue.")}
         else {
             item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Playing & up next",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold);TextButton(onClick={engine?.clearUpcoming()},enabled=player.index<player.count-1){Text("Clear up next")}}}
-            itemsIndexed(player.songs,key={_,song->song.id}){index,song->
+            itemsIndexed(player.songs,key={_,song->song.id},contentType={_,_->"queue-song"}){index,song->
                 Surface(color=if(index==player.index)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,shape=RoundedCornerShape(18.dp),modifier=Modifier.fillMaxWidth()) {
                     Row(Modifier.clickable{engine?.select(index)}.padding(start=14.dp,top=10.dp,bottom=10.dp),verticalAlignment=Alignment.CenterVertically) {
                         RemoteArtwork(youtubeArtwork(song.id),"Cover for ${song.title}",Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)),targetPixels=128)

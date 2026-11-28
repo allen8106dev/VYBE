@@ -16,12 +16,22 @@ Settings ? Browser lab opens an independent WebView fixture with an original hos
 .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :browser-lab:testDebugUnitTest
 .\gradlew.bat :app:assembleDebugAndroidTest :app:lintDebug
 .\gradlew.bat :app:connectedDebugAndroidTest
+.\gradlew.bat :app:assemblePerformance
+.\gradlew.bat :app:assemblePerformanceAndroidTest -PtestBuildType=performance
 .\gradlew.bat signingReport
 ```
 
 Use the project's daemon JVM criteria (Java25). The machine inspected already had that runtime and SDK37.1; a Java17 launcher delegates to the configured daemon. Do not silently downgrade Gradle/AGP or change the app ID to resolve local setup. First dependency resolution needs network access.
 
-APK: `app/build/outputs/apk/debug/app-debug.apk`. Debug contains development tooling and unshrunk icon classes; no release signing key is configured. The existing release optimization setting was preserved.
+Debug APK: `app/build/outputs/apk/debug/app-debug.apk`. For everyday smoothness checks, use `app/build/outputs/apk/performance/app-performance.apk`: it enables R8 and resource optimization, excludes debugging/tooling overhead, and uses the existing debug certificate so it can update the development install without clearing data. Release signing remains unconfigured. Keep rules preserve the Vosk, JNA and Rust filtering native interfaces.
+
+The performance variant includes the original local audio fixture for repeatable playback checks. Build its matching instrumentation APK with `-PtestBuildType=performance`; a debug test APK cannot be used against obfuscated app dependencies. Install both APKs, then use the framework-only probe below. It measures real window frame work during repeated navigation and scrolling; `mode=smoke` checks the system media session and voice native bindings. The standard AndroidJUnitRunner depends on runtime APIs that R8 can remove from the app, so use this platform entry point for the optimized variant.
+
+```powershell
+adb shell am instrument -w com.allen.vybe.test/com.allen.vybe.PlatformPerformanceProbe
+adb shell am instrument -w -e mode smoke com.allen.vybe.test/com.allen.vybe.PlatformPerformanceProbe
+adb pull /sdcard/Android/data/com.allen.vybe/files/ui-frame-times.txt
+```
 
 ## Evidence and remaining work
 

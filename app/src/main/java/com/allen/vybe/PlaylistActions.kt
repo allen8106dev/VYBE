@@ -11,6 +11,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import com.allen.vybe.designsystem.*
 import com.allen.vybe.domain.*
 
@@ -63,7 +65,13 @@ fun DeletePlaylistDialog(vm: MuseViewModel,playlist: MusicPlaylist,dismiss: ()->
 
 @Composable
 fun SavedTrackRow(vm: MuseViewModel,track: Track,play: ()->Unit,more: ()->Unit) {
-    val liked by vm.favourites.collectAsStateWithLifecycle()
-    val current by vm.music.currentSongId.collectAsStateWithLifecycle()
-    TrackRow(track,play,more,if(track.available)({vm.like(track)})else null,track.id in liked,track.id==current)
+    val initiallyLiked = remember(vm, track.id) { track.id in vm.favourites.value }
+    val initiallyActive = remember(vm, track.id) { track.id == vm.music.currentSongId.value }
+    val liked by remember(vm, track.id) {
+        vm.favourites.map { track.id in it }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = initiallyLiked)
+    val active by remember(vm, track.id) {
+        vm.music.currentSongId.map { it == track.id }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = initiallyActive)
+    TrackRow(track,play,more,if(track.available)({vm.like(track)})else null,liked,active)
 }

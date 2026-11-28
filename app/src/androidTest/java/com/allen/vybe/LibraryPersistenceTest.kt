@@ -22,9 +22,13 @@ class LibraryPersistenceTest {
         try {
             var repository = LocalPlaylistRepository(db)
             val id = repository.create("  Test mix  ")
+            val emptyId = repository.create("Empty playlist")
             val tracks = listOf(Track("7wtfhZwyrcc","Believer","Imagine Dragons"),Track("aqz-KE-bpKQ","Big Buck Bunny","Blender"),Track("M7lc1UVf-VE","Player demo","YouTube"))
             tracks.forEach { repository.add(id, it) }
             repository.add(id, tracks[0])
+            assertEquals(0, repository.playlists().first { it.id == emptyId }.count)
+            assertEquals(3, repository.playlists().first { it.id == id }.count)
+            repository.delete(emptyId)
             repository.move(id, tracks[2], 0)
             repository.rename(id, "Renamed", "Local mix")
             val copy=repository.copy("Independent copy","Copied description",repository.contents(id)+tracks[0])

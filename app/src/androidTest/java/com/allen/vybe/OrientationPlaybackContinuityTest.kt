@@ -58,7 +58,8 @@ class OrientationPlaybackContinuityTest {
                 Thread.sleep(2500)
                 val after = BrowserPlaybackService.latest
                 assertTrue("Playback paused during rotation: $after", after.playing)
-                assertTrue("Playback position stalled during rotation: $before -> ${after.position}", after.position >= before + 1800)
+                val progressed = if(after.duration > 0) (after.position - before + after.duration) % after.duration else after.position - before
+                assertTrue("Playback position stalled during rotation: $before -> ${after.position}", progressed >= 1800)
             } finally {
                 instrumentation.runOnMainSync { service.command("stop") }
             }

@@ -71,7 +71,7 @@ class YouTubeRepository : MusicCatalogProvider, MusicSearchService, PlaylistRepo
             json
         } finally { connection.disconnect() }
     }
-    override suspend fun search(query: String, page: String?): SearchPage {
+    override suspend fun search(query: String, page: String?): SearchPage = withContext(Dispatchers.Default) {
         require(query.isNotBlank()) { "Enter a search term." }
         val params = mutableMapOf("part" to "snippet", "q" to query.take(200), "type" to "video,channel", "maxResults" to "20")
         if (page != null) params["pageToken"] = page
@@ -83,17 +83,17 @@ class YouTubeRepository : MusicCatalogProvider, MusicSearchService, PlaylistRepo
                 artworkUri = thumbnail(snippet), channelId = snippet.optString("channelId"))
             if (id.has("channelId")) channels += Channel(id.getString("channelId"), clean(snippet.optString("title")))
         }
-        return SearchPage(withChannelImages(tracks), channels, json.optString("nextPageToken").ifBlank { null })
+        SearchPage(withChannelImages(tracks), channels, json.optString("nextPageToken").ifBlank { null })
     }
     private fun thumbnail(snippet: JSONObject): String? = snippet.optJSONObject("thumbnails")?.let {
         (it.optJSONObject("high") ?: it.optJSONObject("medium") ?: it.optJSONObject("default"))?.optString("url")?.takeIf { url -> url.startsWith("https://") }
     }
-    suspend fun recommendations(seed: Track?): List<Track> {
+    suspend fun recommendations(seed: Track?): List<Track> = withContext(Dispatchers.Default) {
         val json=if(seed==null)request("videos",mapOf("part" to "snippet,contentDetails,status","chart" to "mostPopular","videoCategoryId" to "10","maxResults" to "20"))
         else {
             val found=request("search",mapOf("part" to "snippet","q" to RecommendationPolicy.query(seed),"type" to "video","videoCategoryId" to "10","videoEmbeddable" to "true","maxResults" to "20"))
             val ids=found.optJSONArray("items").objects().mapNotNull { it.optJSONObject("id")?.optString("videoId") }.filter { it.matches(Regex("[A-Za-z0-9_-]{11}")) }
-            if(ids.isEmpty())return emptyList()
+            if(ids.isEmpty())return@withContext emptyList()
             request("videos",mapOf("part" to "snippet,contentDetails,status","id" to ids.joinToString(",")))
         }
         val tracks=json.optJSONArray("items").objects().mapNotNull { item ->
@@ -104,7 +104,7 @@ class YouTubeRepository : MusicCatalogProvider, MusicSearchService, PlaylistRepo
             if(seconds !in 60..900 || snippet.optString("liveBroadcastContent","none")!="none" || item.optJSONObject("status")?.optBoolean("embeddable")!=true)return@mapNotNull null
             Track(id,clean(snippet.optString("title")),clean(snippet.optString("channelTitle")),artworkUri=thumbnail(snippet),channelId=snippet.optString("channelId"))
         }
-        return tracks.distinctBy { it.id }.take(20)
+        tracks.distinctBy { it.id }.take(20)
     }
     private suspend fun withChannelImages(tracks: List<Track>): List<Track> {
         val images = mutableMapOf<String, String?>()
@@ -130,16 +130,16 @@ class YouTubeRepository : MusicCatalogProvider, MusicSearchService, PlaylistRepo
         } while (page != null)
         return results
     }
-    override suspend fun playlists() = all("playlists", mapOf("part" to "snippet,contentDetails", "mine" to "true")).map {
+    override suspend fun playlists() = withContext(Dispatchers.Default) { all("playlists", mapOf("part" to "snippet,contentDetails", "mine" to "true")).map {
         val s = it.getJSONObject("snippet")
         MusicPlaylist(it.getString("id"), clean(s.getString("title")), s.optString("description"), it.optJSONObject("contentDetails")?.optInt("itemCount") ?: 0, true)
-    }
-    override suspend fun contents(id: String) = withChannelImages(all("playlistItems", mapOf("part" to "snippet,contentDetails,status", "playlistId" to id)).map {
+    } }
+    override suspend fun contents(id: String) = withContext(Dispatchers.Default) { withChannelImages(all("playlistItems", mapOf("part" to "snippet,contentDetails,status", "playlistId" to id)).map {
         val s = it.getJSONObject("snippet"); val video = s.optJSONObject("resourceId")?.optString("videoId").orEmpty()
         val title = clean(s.optString("title", "Unavailable video"))
         Track(video, title, clean(s.optString("videoOwnerChannelTitle", s.optString("channelTitle"))), Source.YOUTUBE,
             artworkUri = thumbnail(s), itemId = it.getString("id"), available = video.isNotBlank() && title !in setOf("Deleted video", "Private video"), channelId = s.optString("videoOwnerChannelId"))
-    })
+    }) }
     override suspend fun create(title: String): String = request("playlists", mapOf("part" to "snippet,status"), "POST",
         JSONObject().put("snippet", JSONObject().put("title", validName(title))).put("status", JSONObject().put("privacyStatus", "private"))).getString("id")
     override suspend fun rename(id: String, title: String, description: String) {

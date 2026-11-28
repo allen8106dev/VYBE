@@ -37,8 +37,7 @@ class BrowserMusicPlayerTest {
                 ctx.bindService(Intent(ctx, BrowserPlaybackService::class.java), connection, Context.BIND_AUTO_CREATE)
                 assertTrue(bound.await(10, TimeUnit.SECONDS))
                 try {
-                    ui.waitUntil(25000) { engine?.snapshot?.status?.contains("ready 4") == true }
-                    ui.waitUntil(10000) { engine?.snapshot?.duration == 32000L }
+                    ui.waitUntil(25000) { engine?.snapshot?.duration == 32000L }
                     ui.onNodeWithText("VYBE browser soundcheck").assertExists()
                     ui.waitUntil(10000) { ui.onAllNodesWithText("0:32").fetchSemanticsNodes().isNotEmpty() }
                     ins.uiAutomation.takeScreenshot()?.let { bitmap ->
@@ -51,6 +50,10 @@ class BrowserMusicPlayerTest {
                     assertTrue("Browser time did not advance", engine!!.snapshot.position > 500)
                     ui.onNodeWithContentDescription("Pause browser playback").performSemanticsAction(SemanticsActions.OnClick) { action -> action() }
                     ui.waitUntil(10000) { engine?.snapshot?.playing == false }
+                    ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+                        .performSemanticsAction(SemanticsActions.SetProgress) { it(16000f) }
+                    ui.onNodeWithText("0:16").assertExists()
+                    ui.waitUntil(10000) { engine?.snapshot?.position?.let { it in 15500L..16500L } == true }
                     ui.onNodeWithText("Lyrics").performScrollTo().assertExists()
                     ui.onNodeWithText("Timed lyrics fixture").assertExists()
                     assertTrue("Generic list filtering did not run", engine!!.filterBlocks > 0)

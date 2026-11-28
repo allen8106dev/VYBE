@@ -1,0 +1,2 @@
+# Error Prone's compile-time annotation references a javac enum that Android does not provide.
+-dontwarn javax.lang.model.element.Modifier

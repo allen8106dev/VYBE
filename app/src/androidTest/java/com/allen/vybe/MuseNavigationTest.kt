@@ -29,7 +29,7 @@ class MuseNavigationTest {
             scenario.recreate()
             ui.onNodeWithText("Search songs or artists").assertExists()
             ui.onNode(hasText("Your library") and hasClickAction()).performClick()
-            ui.onNodeWithContentDescription("Create playlist").performClick()
+            ui.onAllNodesWithContentDescription("Create playlist").onFirst().performClick()
             ui.onNodeWithText("Playlist name").performTextInput(name)
             ui.onNodeWithText("Create").performClick()
             ui.waitUntil(10000){ui.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty()}

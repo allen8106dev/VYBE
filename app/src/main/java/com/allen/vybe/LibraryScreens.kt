@@ -48,7 +48,7 @@ fun SearchScreen(vm: MuseViewModel,play: (Track)->Unit,add: (Track)->Unit,openCh
         }
         if(searchFocused&&query.isBlank()&&recent.isNotEmpty()) {
             item{SectionTitle("Recent searches")}
-            items(recent,key={"recent-${it.id}"}){track->
+            items(recent,key={"recent-${it.id}"},contentType={"recent-song"}){track->
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)){SavedTrackRow(vm,track,{play(track)},{add(track)})}
                     ActionIcon(Icons.Rounded.Close,"Remove ${track.title} from recent searches"){vm.removeRecentSearch(track.id)}
@@ -61,8 +61,8 @@ fun SearchScreen(vm: MuseViewModel,play: (Track)->Unit,add: (Track)->Unit,openCh
         state.error?.let {error->item{EmptyState("Couldn't search",error,Icons.Rounded.CloudOff);TextButton(onClick=::submit){Text("Try again")}}}
         if(state.submitted&&!state.loading&&state.error==null&&state.tracks.isEmpty()&&state.channels.isEmpty())item{EmptyState("No songs found","Try another title or artist.",Icons.Rounded.Search)}
         if(!state.submitted&&account.connected&&query.trim().length>=2&&!state.loading&&state.error==null&&state.tracks.isEmpty()&&state.channels.isEmpty())item{EmptyState("No matches yet","Try another title or artist.",Icons.Rounded.Search)}
-        if(filter=="Songs")items(state.tracks,key={it.id}){track->SavedTrackRow(vm,track,{play(track)},{add(track)})}
-        if(filter=="Channels")items(state.channels,key={it.id}){channel->ListItem(headlineContent={Text(channel.title)},supportingContent={Text("View channel on YouTube")},leadingContent={Icon(Icons.Rounded.AccountCircle,null)},modifier=Modifier.clickable{openChannel(channel.id)},colors=ListItemDefaults.colors(containerColor=Color.Transparent))}
+        if(filter=="Songs")items(state.tracks,key={it.id},contentType={"song"}){track->SavedTrackRow(vm,track,{play(track)},{add(track)})}
+        if(filter=="Channels")items(state.channels,key={it.id},contentType={"channel"}){channel->ListItem(headlineContent={Text(channel.title)},supportingContent={Text("View channel on YouTube")},leadingContent={Icon(Icons.Rounded.AccountCircle,null)},modifier=Modifier.clickable{openChannel(channel.id)},colors=ListItemDefaults.colors(containerColor=Color.Transparent))}
         if(state.next!=null)item{OutlinedButton(onClick={vm.search(state.query,more=true)},enabled=!state.loading,modifier=Modifier.fillMaxWidth()){Text("More results")}}
     }
 }
@@ -78,14 +78,18 @@ fun LibraryScreen(vm: MuseViewModel,onOpen: (MusicPlaylist)->Unit,onOpenLiked: (
     var editingPlaylist by remember{mutableStateOf<MusicPlaylist?>(null)}
     var deletingPlaylist by remember{mutableStateOf<MusicPlaylist?>(null)}
     var alphabetical by rememberSaveable{mutableStateOf(true)}
+    val lists=remember(local,cloud,query,alphabetical) {
+        (local+cloud).filter{it.title.contains(query,true)}.let {
+            if(alphabetical)it.sortedBy{p->p.title.lowercase()} else it.sortedByDescending{p->p.title.lowercase()}
+        }
+    }
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         item {PageTitle("Your library","Keep the songs that stay with you.",action={FilledTonalIconButton(onClick={newPlaylist=true}){Icon(Icons.Rounded.Add,"Create playlist")}})}
         if(query.isBlank()||"liked songs".contains(query.trim(),true))item{LikedSongsLibraryRow(liked.size,onOpenLiked)}
         item{OutlinedTextField(query,{query=it.take(150)},Modifier.fillMaxWidth().padding(vertical=8.dp),shape=RoundedCornerShape(18.dp),placeholder={Text("Search your library")},leadingIcon={Icon(Icons.Rounded.Search,null)},singleLine=true,trailingIcon={if(query.isNotBlank())ActionIcon(Icons.Rounded.Close,"Clear library search"){query=""}})}
         item {Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Your playlists",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold);ActionIcon(Icons.Rounded.Add,"Create playlist"){newPlaylist=true};ActionIcon(Icons.AutoMirrored.Rounded.Sort,if(alphabetical)"Sort Z to A" else "Sort A to Z"){alphabetical=!alphabetical};if(account.connected)ActionIcon(Icons.Rounded.Refresh,"Refresh YouTube playlists",enabled=!account.loading,click=vm::refreshCloud)}}
-        val lists=(local+cloud).filter{it.title.contains(query,true)}.let{if(alphabetical)it.sortedBy{p->p.title.lowercase()}else it.sortedByDescending{p->p.title.lowercase()}}
         if(lists.isEmpty()&&!account.loading)item{EmptyState(if(query.isBlank())"Make it a playlist" else "No matching playlists",if(query.isBlank())"Create a collection for your favourites, late nights or next road trip." else "Try a different playlist name.",Icons.AutoMirrored.Rounded.QueueMusic);Button(onClick={newPlaylist=true},modifier=Modifier.fillMaxWidth()){Text("Create playlist")}}
-        items(lists,key={"${it.cloud}-${it.id}"}){playlist->PlaylistRow(playlist,{onOpen(playlist)}){PlaylistOverflow(vm,playlist,{editingPlaylist=playlist},{deletingPlaylist=playlist})}}
+        items(lists,key={"${it.cloud}-${it.id}"},contentType={"playlist"}){playlist->PlaylistRow(playlist,{onOpen(playlist)}){PlaylistOverflow(vm,playlist,{editingPlaylist=playlist},{deletingPlaylist=playlist})}}
         if(account.loading)item{LinearProgressIndicator(Modifier.fillMaxWidth())}
         account.error?.let{error->item{Text(error,color=MaterialTheme.colorScheme.error);TextButton(onClick=vm::refreshCloud){Text("Retry sync")}}}
         if(!account.connected)item{OutlinedCard(onClick=onSettings,modifier=Modifier.fillMaxWidth().padding(top=12.dp)){Row(Modifier.padding(20.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Rounded.CloudQueue,null,tint=MaterialTheme.colorScheme.primary);Column(Modifier.weight(1f).padding(start=14.dp)){Text("Your YouTube playlists",fontWeight=FontWeight.SemiBold);Text("Connect your account to bring them here",color=Muted,style=MaterialTheme.typography.bodySmall)}}}}
@@ -121,7 +125,7 @@ fun LikedSongsScreen(vm: MuseViewModel,back: ()->Unit,add: (Track)->Unit) {
         item{OutlinedTextField(query,{query=it.take(150)},Modifier.fillMaxWidth(),shape=RoundedCornerShape(18.dp),placeholder={Text("Find a liked song")},leadingIcon={Icon(Icons.Rounded.Search,null)},singleLine=true,trailingIcon={if(query.isNotBlank())ActionIcon(Icons.Rounded.Close,"Clear liked songs search"){query=""}})}
         if(songs.isNotEmpty())item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){Button(onClick={vm.play(songs)},modifier=Modifier.weight(1f)){Icon(Icons.Rounded.PlayArrow,null);Text("Play all")};FilledTonalButton(onClick={vm.play(songs,shuffle=true)},modifier=Modifier.weight(1f)){Icon(Icons.Rounded.Shuffle,null);Text("Shuffle")}}}
         if(songs.isEmpty())item{EmptyState(if(query.isBlank())"A place for your favourites" else "No matching songs",if(query.isBlank())"Like a song from its menu to save it here." else "Try another title or artist.",Icons.Rounded.FavoriteBorder)}
-        itemsIndexed(songs,key={index,track->"${track.id}-$index"}){index,track->SavedTrackRow(vm,track,{vm.play(songs,index)},{add(track)})}
+        itemsIndexed(songs,key={_,track->track.id},contentType={_,_->"song"}){index,track->SavedTrackRow(vm,track,{vm.play(songs,index)},{add(track)})}
     }
 }
 
@@ -184,7 +188,7 @@ fun PlaylistScreen(vm: MuseViewModel,back: ()->Unit,play: (List<Track>,Int,Boole
             state.error?.let{item{EmptyState("Couldn't load songs",it,Icons.Rounded.CloudOff)}}
             if(!state.loading&&state.error==null&&state.tracks.isEmpty())item{EmptyState("Your mix starts here","Add songs from Search using their song menu.")}
             else if(songs.isEmpty()&&query.isNotBlank())item{EmptyState("No matching songs","Try another title or artist.",Icons.Rounded.Search)}
-            itemsIndexed(songs,key={n,t->t.itemId?:"${t.id}-$n"}){index,track->
+            itemsIndexed(songs,key={_,t->t.itemId?:t.id},contentType={_,_->"song"}){index,track->
                 Column {
                     SavedTrackRow(vm,track,{play(songs,index,false)},{add(track)})
                     if(editing)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){ActionIcon(Icons.Rounded.KeyboardArrowUp,"Move ${track.title} up",enabled=index>0&&!busy){vm.move(playlist,track,index-1)};ActionIcon(Icons.Rounded.KeyboardArrowDown,"Move ${track.title} down",enabled=index<songs.lastIndex&&!busy){vm.move(playlist,track,index+1)};ActionIcon(Icons.Rounded.RemoveCircleOutline,"Remove ${track.title}",enabled=!busy){vm.remove(playlist,track)}}

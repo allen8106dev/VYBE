@@ -24,12 +24,14 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as MuseApplication
     private val dao = app.database.library()
     val music = app.music
-    val playlists = combine(dao.observePlaylists(), dao.observeEntries()) { lists, entries -> lists.map { p -> MusicPlaylist(p.id, p.title, p.description, entries.count { it.playlistId == p.id }) } }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val playlists = dao.observePlaylistSummaries().distinctUntilChanged().map { lists ->
+        lists.map { p -> MusicPlaylist(p.id, p.title, p.description, p.count) }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val favourites = music.favourites
     val history = dao.history().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    val likedSongs=dao.likedSongs().map { rows -> rows.map { it.track() } }.stateIn(viewModelScope,SharingStarted.WhileSubscribed(5000),emptyList())
-    val recentSongs=dao.recentSongs().map { rows -> rows.map { it.track() } }.stateIn(viewModelScope,SharingStarted.WhileSubscribed(5000),emptyList())
-    val artists = dao.artists().map { rows -> rows.map { it.name }.toSet() }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+    val likedSongs=dao.likedSongs().map { rows -> rows.map { it.track() } }.flowOn(Dispatchers.Default).stateIn(viewModelScope,SharingStarted.WhileSubscribed(5000),emptyList())
+    val recentSongs=dao.recentSongs().map { rows -> rows.map { it.track() } }.flowOn(Dispatchers.Default).stateIn(viewModelScope,SharingStarted.WhileSubscribed(5000),emptyList())
+    val artists = dao.artists().map { rows -> rows.map { it.name }.toSet() }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
     val recentSearches = app.preferences.recentSearches.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val reducedMotion = app.preferences.reducedMotion.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
     private val mutableSearch = MutableStateFlow(SearchState()); val search = mutableSearch.asStateFlow()
@@ -257,7 +259,7 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
     fun follow(name: String) = action { if (name in artists.value) dao.unfollow(name) else dao.follow(ArtistEntity(name)) }
     fun clearHistory() = action { dao.clearHistory(); app.preferences.clearSearches(); music.clearRecommendations(); notify("Listening and search history cleared.") }
     fun reducedMotion(value: Boolean) { viewModelScope.launch { app.preferences.reduceMotion(value) } }
-    fun play(tracks: List<Track>, index: Int = 0, shuffle: Boolean = false) { music.play(tracks,index,shuffle) }
+    fun play(tracks: List<Track>, index: Int = 0, shuffle: Boolean = false, stopAtEnd: Boolean = false) { music.play(tracks,index,shuffle,stopAtEnd) }
     init {
         viewModelScope.launch { music.requestedSearch.filterNotNull().collect { result ->
             if(result.loading){searchGeneration++;musicSearchGeneration=searchGeneration;searchJob?.cancel();lastLiveSearchAt=SystemClock.elapsedRealtime()}

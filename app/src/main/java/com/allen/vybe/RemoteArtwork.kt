@@ -16,6 +16,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.net.HttpURLConnection
@@ -30,43 +33,73 @@ private val artworkBytes = object : android.util.LruCache<String, ByteArray>(4 *
     override fun sizeOf(key: String, value: ByteArray) = (value.size / 1024).coerceAtLeast(1)
 }
 
-@Composable
-fun RemoteArtwork(url: String, description: String, modifier: Modifier = Modifier, targetPixels: Int = 720) {
-    val cacheKey = "$url|${targetPixels.coerceIn(64, 1024)}"
-    val bitmap by produceState<Bitmap?>(null, cacheKey) {
-        value = withContext(Dispatchers.IO) {
-            artworkCache.get(cacheKey)?.let { return@withContext it }
+private class ArtworkRequest {
+    val mutex = Mutex()
+    var users = 0
+}
+private val artworkRequests = mutableMapOf<String, ArtworkRequest>()
+
+/** Share downloads across sizes without keeping jobs alive after their callers leave. */
+private suspend fun loadArtwork(url: String, pixels: Int, cacheKey: String): Bitmap? = withContext(Dispatchers.IO) {
+    artworkCache.get(cacheKey)?.let { return@withContext it }
+    val request = synchronized(artworkRequests) {
+        artworkRequests.getOrPut(url) { ArtworkRequest() }.also { it.users++ }
+    }
+    try {
+        request.mutex.withLock {
+            artworkCache.get(cacheKey)?.let { return@withLock it }
             artworkSlots.withPermit {
-            currentCoroutineContext().ensureActive()
-            runCatching {
-                artworkCache.get(cacheKey) ?: run {
-                    val uri = URI(url)
-                    require(uri.scheme == "https" && uri.host in setOf("i.ytimg.com", "yt3.ggpht.com", "yt3.googleusercontent.com"))
-                    val bytes = artworkBytes.get(url) ?: run {
+                currentCoroutineContext().ensureActive()
+                val uri = URI(url)
+                require(uri.scheme == "https" && uri.host in setOf("i.ytimg.com", "yt3.ggpht.com", "yt3.googleusercontent.com"))
+                val bytes = artworkBytes.get(url) ?: run {
                     val connection = uri.toURL().openConnection() as HttpURLConnection
                     connection.connectTimeout = 8000; connection.readTimeout = 8000; connection.instanceFollowRedirects = false
                     try {
                         require(connection.responseCode == 200)
-                        val bytes = connection.inputStream.use { input ->
+                        val downloaded = connection.inputStream.use { input ->
                             val out = java.io.ByteArrayOutputStream(); val buffer = ByteArray(8192)
-                            while(true) { val n = input.read(buffer); if(n < 0) break; require(out.size() + n <= 2_000_000); out.write(buffer, 0, n) }; out.toByteArray()
+                            while(true) {
+                                currentCoroutineContext().ensureActive()
+                                val n = input.read(buffer); if(n < 0) break
+                                require(out.size() + n <= 2_000_000); out.write(buffer, 0, n)
+                            }
+                            out.toByteArray()
                         }
-                        artworkBytes.put(url, bytes); bytes
+                        artworkBytes.put(url, downloaded); downloaded
                     } finally { connection.disconnect() }
-                    }
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                    require(bounds.outWidth in 1..8192 && bounds.outHeight in 1..8192)
-                    val options = BitmapFactory.Options().apply { inSampleSize = (maxOf(bounds.outWidth, bounds.outHeight) / targetPixels.coerceIn(64, 1024)).coerceAtLeast(1) }
-                    val decoded = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options))
-                    val image = if(uri.host == "i.ytimg.com") trimThumbnailBars(decoded) else decoded
-                    if(image !== decoded)decoded.recycle()
-                    image.also { artworkCache.put(cacheKey, it) }
                 }
-            }.getOrNull()
+                currentCoroutineContext().ensureActive()
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                require(bounds.outWidth in 1..8192 && bounds.outHeight in 1..8192)
+                // BitmapFactory rounds to powers of two. Pick one explicitly to keep row decodes small.
+                var sample = 1
+                while(maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= pixels) sample *= 2
+                val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                val decoded = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options))
+                val image = if(uri.host == "i.ytimg.com") trimThumbnailBars(decoded) else decoded
+                if(image !== decoded)decoded.recycle()
+                image.prepareToDraw()
+                image.also { artworkCache.put(cacheKey, it) }
             }
         }
+    } catch(cancelled: CancellationException) { throw cancelled }
+    catch(_: Exception) { null }
+    finally {
+        synchronized(artworkRequests) {
+            request.users--
+            if(request.users == 0) artworkRequests.remove(url)
+        }
     }
+}
+
+@Composable
+fun RemoteArtwork(url: String, description: String, modifier: Modifier = Modifier, targetPixels: Int = 720) {
+    val pixels = targetPixels.coerceIn(64, 1024)
+    val cacheKey = "$url|$pixels"
+    var bitmap by remember(cacheKey) { mutableStateOf(artworkCache.get(cacheKey)) }
+    LaunchedEffect(cacheKey) { bitmap = loadArtwork(url, pixels, cacheKey) }
     if(bitmap != null) Image(bitmap!!.asImageBitmap(), description, modifier, contentScale = ContentScale.Crop)
     else Icon(Icons.Rounded.MusicNote, description, modifier.background(Color(0xFF244936)))
 }

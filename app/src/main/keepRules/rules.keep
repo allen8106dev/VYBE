@@ -1,4 +1,13 @@
 # Add project specific R8 rules here.
+# Native libraries resolve these types and members by name outside Java/Kotlin call sites.
+-keep class org.vosk.** { *; }
+-keep class com.sun.jna.** { *; }
+-keep class org.mlm.adblock.** { *; }
+# JNA also contains an optional desktop AWT bridge; Android voice recognition never calls it.
+-dontwarn java.awt.Component
+-dontwarn java.awt.GraphicsEnvironment
+-dontwarn java.awt.HeadlessException
+-dontwarn java.awt.Window
 # AGP will combine all keep rule files in src/main/keepRules to pass to R8
 #
 # For more details, see

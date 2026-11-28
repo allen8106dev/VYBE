@@ -17,14 +17,21 @@ android {
         versionCode = 1
         versionName = "1.0"
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = if (providers.gradleProperty("testBuildType").orNull == "performance")
+            "com.allen.vybe.PlatformPerformanceProbe" else "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
         release {
             optimization {
-                enable = false
+                enable = true
             }
+        }
+        create("performance") {
+            initWith(getByName("release"))
+            // Installable on the development phone with its existing data and OAuth signing identity.
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
         }
     }
     compileOptions {
@@ -34,7 +41,9 @@ android {
     buildFeatures {
         compose = true
     }
+    testBuildType = providers.gradleProperty("testBuildType").orElse("debug").get()
     sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
+    sourceSets.getByName("performance").assets.srcDir("$rootDir/browser-lab/src/debug/assets")
 }
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }

@@ -17,7 +17,7 @@ class SongRecommendations(
     private var lastRequest=0L
     private var generation=0L
 
-    suspend fun songs(seed: Track?,excluded: List<Track>,refresh: Boolean=false): List<Track> = lock.withLock {
+    suspend fun songs(seed: Track?,excluded: List<Track>,refresh: Boolean=false,priority: Boolean=false): List<Track> = lock.withLock {
         val key=seed?.let(RecommendationPolicy::query).orEmpty()
         val now=clock()
         val cached=cache[key]
@@ -26,7 +26,7 @@ class SongRecommendations(
         val stamp=generation
         suspend fun requestSlot(): Boolean {
             // Keep discovery off the path needed to start or continue a song.
-            if(lastRequest!=0L) {
+            if(!priority && lastRequest!=0L) {
                 val remaining=30000-(clock()-lastRequest)
                 if(remaining>0)pause(remaining)
             }

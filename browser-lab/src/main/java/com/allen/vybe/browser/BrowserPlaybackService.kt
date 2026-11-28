@@ -21,6 +21,8 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import java.io.ByteArrayInputStream
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -36,7 +38,9 @@ class BrowserPlaybackService : MediaBrowserService() {
     inner class LocalBinder : Binder() { val service get() = this@BrowserPlaybackService }
     private val binder = LocalBinder()
     private val handler = Handler(Looper.getMainLooper())
-    private val worker = Executors.newSingleThreadExecutor()
+    private val worker = Executors.newSingleThreadExecutor { task ->
+        Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND); task.run() }, "browser-filters")
+    }
     private val filter = LabFilter()
     private val browserFilter = LabFilter()
     private var filtersReady = false
@@ -70,14 +74,31 @@ class BrowserPlaybackService : MediaBrowserService() {
     var queueVersion = 0L; private set
     private var autoplay = true
     private var autoplaySuppressed = false
+    private var continuousQueue = false
+    private var pendingNext = false
     private var suggestedSongs = emptyList<QueueSong>()
-    private val canSuggest get() = autoplay && !autoplaySuppressed && musicQueue.repeat==0 && index==queue.lastIndex && suggestedSongs.any { it.id !in queue }
-    private val canAdvance get() = musicQueue.canNext || canSuggest
-    fun autoplay(enabled: Boolean) { autoplay=enabled;if(!enabled)suggestedSongs=emptyList();publish() }
+    private val suggestionsLeft get() = suggestedSongs.count { it.id !in queue }
+    private val canSuggest get() = continuousQueue && !autoplaySuppressed && musicQueue.repeat==0 && index==queue.lastIndex && suggestionsLeft>0
+    private val canRequestSuggestion get() = continuousQueue && !autoplaySuppressed && musicQueue.repeat==0 && index==queue.lastIndex
+    private val canAdvance get() = musicQueue.canNext || canSuggest || canRequestSuggestion
+    val isContinuousQueue get() = continuousQueue
+    val needsQueueSuggestions get() = continuousQueue && !autoplaySuppressed && musicQueue.repeat==0 && suggestionsLeft<=3
+    fun autoplay(enabled: Boolean) { autoplay=enabled;if(!enabled&&!continuousQueue)suggestedSongs=emptyList();publish() }
     fun offerSuggestions(version: Long,seedId: String,songs: List<QueueSong>) {
-        if(dead || version!=queueVersion || queue.getOrNull(index)!=seedId || !autoplay || autoplaySuppressed)return
-        suggestedSongs=songs.filter { it.id !in queue }.take(12)
-        if(!(handledEnd && wantsPlayback && !playing && advanceSuggestion()))publish()
+        if(dead || !continuousQueue || version!=queueVersion || queue.getOrNull(index)!=seedId || autoplaySuppressed)return
+        val queued=queue.toSet()
+        val existing=suggestedSongs.filter { it.id !in queued }
+        val known=(queued+existing.map { it.id }).toMutableSet()
+        suggestedSongs=(existing+songs.filter { known.add(it.id) }).take(12)
+        if(pendingNext && suggestedSongs.isNotEmpty()) {
+            pendingNext=false
+            if(!advanceSuggestion())publish()
+        } else if(handledEnd && wantsPlayback && !playing && autoplay && advanceSuggestion()) {
+            return
+        } else {
+            if(pendingNext) { pendingNext=false;playbackError="No new songs were found. Tap Next to try again." }
+            publish()
+        }
     }
     private fun advanceSuggestion(): Boolean {
         if(!canSuggest || !wantsPlayback)return false
@@ -86,6 +107,10 @@ class BrowserPlaybackService : MediaBrowserService() {
         suggestedSongs=suggestedSongs.filterNot { it.id==next.id };queueVersion++
         navigate();return true
     }
+    private fun fulfillPendingNext(): Boolean {
+        if(!pendingNext || !musicQueue.next())return false
+        pendingNext=false;queueVersion++;navigate();return true
+    }
     private val queue get() = musicQueue.ids
     private val index get() = musicQueue.index
     private val titles get() = musicQueue.names
@@ -93,7 +118,7 @@ class BrowserPlaybackService : MediaBrowserService() {
     private val artistImages get() = musicQueue.artistImages
     private var handledEnd = false
     private var prepared = false
-    private var lastQueue = ""
+    private var lastQueue = emptyList<QueueSong>()
     private var playbackError: String? = null
     private var sleepUntil = 0L
     private val sleepAction = Runnable { sleepUntil=0;command("pause") }
@@ -104,29 +129,41 @@ class BrowserPlaybackService : MediaBrowserService() {
     private var pageTitle = ""
     private var duration = 0L
     private var playerActivity: Class<*> = BrowserPlaybackActivity::class.java
-    val snapshot get() = BrowserPlayerState(queue.getOrNull(index).orEmpty(), titles.getOrNull(index)?.takeIf { it.isNotBlank() } ?: pageTitle.ifBlank { "YouTube playback" }, artists.getOrNull(index).orEmpty(), playing && observedAt > 0 && SystemClock.elapsedRealtime() - observedAt <= 5000, lastPosition, duration, index, queue.size, diagnostics, musicQueue.names, artistImage, musicQueue.songs, musicQueue.shuffle, musicQueue.repeat, canAdvance, sleepUntil, playbackError)
+    val snapshot get() = BrowserPlayerState(queue.getOrNull(index).orEmpty(), titles.getOrNull(index)?.takeIf { it.isNotBlank() } ?: pageTitle.ifBlank { "YouTube playback" }, artists.getOrNull(index).orEmpty(), playing && observedAt > 0 && SystemClock.elapsedRealtime() - observedAt <= 5000, lastPosition, duration, index, queue.size, diagnostics, musicQueue.names, artistImage, musicQueue.songs, musicQueue.shuffle, musicQueue.repeat, canAdvance, sleepUntil, playbackError, observedAt)
     fun playerActivity(activity: Class<*>) { playerActivity = activity }
-    fun select(selected: Int) { if(musicQueue.select(selected)) navigate() }
+    fun select(selected: Int) { if(musicQueue.select(selected)){pendingNext=false;navigate()} }
     fun enqueue(song: QueueSong, next: Boolean = false) {
         val empty=queue.isEmpty();musicQueue.add(song,next)
+        if(fulfillPendingNext())return
         if(empty&&queue.isNotEmpty()){session.isActive=true;startForeground(440,notification());navigate()} else publish()
     }
     fun enqueueAll(songs: List<QueueSong>) {
         val empty=queue.isEmpty()
         val known=musicQueue.ids.toMutableSet()
         songs.filter{known.add(it.id)}.forEach { musicQueue.add(it) }
+        if(fulfillPendingNext())return
         if(empty&&queue.isNotEmpty()){session.isActive=true;startForeground(440,notification());navigate()} else publish()
+    }
+    fun fillQueueWithSuggestions(version: Long, seedId: String, songs: List<QueueSong>, minimumSize: Int = 5) {
+        if(dead || !continuousQueue || version!=queueVersion || autoplaySuppressed || queue.firstOrNull()!=seedId || queue.getOrNull(index)!=seedId) return
+        val known=queue.toMutableSet()
+        val slots=(minimumSize-queue.size).coerceAtLeast(0).coerceAtMost(100-queue.size)
+        if(slots==0)return
+        songs.asSequence().filter { known.add(it.id) }.take(slots).forEach { musicQueue.add(it) }
+        if(fulfillPendingNext())return
+        publish()
     }
     fun move(from: Int,to: Int) { musicQueue.move(from,to);publish() }
     fun remove(at: Int) { val changed=musicQueue.remove(at);if(queue.isEmpty())command("stop") else if(changed)navigate() else publish() }
-    fun clearUpcoming() { musicQueue.clearUpcoming();autoplaySuppressed=true;suggestedSongs=emptyList();queueVersion++;publish() }
+    fun clearUpcoming() { musicQueue.clearUpcoming();autoplaySuppressed=true;suggestedSongs=emptyList();pendingNext=false;queueVersion++;publish() }
+    fun clearSuggestedSongs() { suggestedSongs=emptyList();pendingNext=false;publish() }
     fun sleep(minutes: Int) {
         handler.removeCallbacks(sleepAction);sleepUntil=if(minutes>0)SystemClock.elapsedRealtime()+minutes.coerceAtMost(180)*60000L else 0
         if(sleepUntil>0)handler.postDelayed(sleepAction,sleepUntil-SystemClock.elapsedRealtime());publish()
     }
     fun reportError(message: String?) { playbackError=message;publish() }
     fun prepareSongs(songs: List<QueueSong>) {
-        queueVersion++;suggestedSongs=emptyList();autoplaySuppressed=false
+        queueVersion++;suggestedSongs=emptyList();autoplaySuppressed=false;continuousQueue=true;pendingNext=false
         wantsPlayback = false; restorePosition = null
         script("m.pause();");updateWake(false);generation++;evaluationId++;evaluating=false
         musicQueue.replace(songs,0);prepared=true;playing=false;lastPosition=0;duration=0;observedAt=SystemClock.elapsedRealtime();publish()
@@ -253,7 +290,7 @@ class BrowserPlaybackService : MediaBrowserService() {
                 observed = "Loading"; publish()
             }
             override fun onPageFinished(view: WebView, url: String) {
-                CookieManager.getInstance().flush()
+                worker.execute { CookieManager.getInstance().flush() }
                 if (url == FIXTURE) view.evaluateJavascript(filter.scriptlet(FIXTURE), null)
                 else {
                     val stamp = generation
@@ -340,16 +377,17 @@ class BrowserPlaybackService : MediaBrowserService() {
         parent.addView(web, FrameLayout.LayoutParams(-1, -1)); web.onResume()
     }
     fun detach(parent: FrameLayout) { if(web.parent === parent) { parent.removeView(web); wrapper.baseContext = this } }
-    fun load(items: List<String>, selected: Int, names: List<String> = emptyList(), creators: List<String> = emptyList(), creatorImages: List<String> = emptyList()) {
+    fun load(items: List<String>, selected: Int, names: List<String> = emptyList(), creators: List<String> = emptyList(), creatorImages: List<String> = emptyList(), stopAtEnd: Boolean = true) {
         val valid = items.filter { it == "fixture" || it.matches(Regex("[A-Za-z0-9_-]{11}")) }.take(100)
         if (valid.isEmpty()) { observed = "Invalid video queue"; publish(); return }
-        queueVersion++;suggestedSongs=emptyList();autoplaySuppressed=false
+        queueVersion++;suggestedSongs=emptyList();autoplaySuppressed=false;continuousQueue=!stopAtEnd;pendingNext=false
         session.isActive = true; startForeground(440, notification())
         musicQueue.replace(valid.mapIndexed { n,id -> QueueSong(id,names.getOrNull(n)?.take(200).orEmpty().ifBlank { "YouTube song ${n+1}" },creators.getOrNull(n)?.take(150).orEmpty(),creatorImages.getOrNull(n)?.take(2048).orEmpty()) },selected)
         playbackError=null;prepared=false;navigate()
     }
     private fun navigate(autoplay: Boolean = true) {
         if (dead || queue.isEmpty()) return
+        pendingNext=false
         if (!filtersReady) { pendingNavigation = true; observed = "Preparing enforced browser filters"; publish(); return }
         pendingNavigation = false
         browserNeedsReload = false; restorePosition = null; wantsPlayback = autoplay; observationTimeouts = 0
@@ -366,7 +404,7 @@ class BrowserPlaybackService : MediaBrowserService() {
         if (dead) return
         when(command) {
             "stop" -> {
-                queueVersion++;suggestedSongs=emptyList();autoplaySuppressed=false
+                queueVersion++;suggestedSongs=emptyList();autoplaySuppressed=false;continuousQueue=false;pendingNext=false
                 wantsPlayback = false; restorePosition = null; browserNeedsReload = false
                 script("m.pause();"); web.stopLoading(); musicQueue.clear(); playing = false; pending = ""; pendingNavigation = false
                 handler.removeCallbacks(sleepAction);sleepUntil=0
@@ -376,7 +414,18 @@ class BrowserPlaybackService : MediaBrowserService() {
                 observed = "Stopped"; publish(); session.isActive = false
                 stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return
             }
-            "next" -> { wantsPlayback=true;if (musicQueue.next()) navigate() else if(!advanceSuggestion()) { observed = "End of queue"; publish() }; return }
+            "next" -> {
+                wantsPlayback=true
+                if(musicQueue.next()) navigate()
+                else if(!advanceSuggestion()) {
+                    if(canRequestSuggestion) {
+                        pendingNext=true;playbackError=null;observed="Finding the next song"
+                        musicQueue.current?.let { suggestionRequest?.invoke(this,it) }
+                        publish()
+                    } else { observed = "End of queue"; publish() }
+                }
+                return
+            }
             "previous" -> { if(lastPosition>3000)seek(0) else if(musicQueue.previous())navigate();return }
             "shuffle" -> { musicQueue.toggleShuffle();publish();return }
             "repeat" -> { musicQueue.setRepeat((musicQueue.repeat+1)%3);publish();return }
@@ -387,7 +436,12 @@ class BrowserPlaybackService : MediaBrowserService() {
                 session.isActive=true;startForeground(440,notification())
                 if(handledEnd && musicQueue.repeat!=2) {
                     if(musicQueue.next(true)){navigate();return}
-                    if(advanceSuggestion())return
+                    if(autoplay&&advanceSuggestion())return
+                    if(canRequestSuggestion) {
+                        pendingNext=true;observed="Finding the next song"
+                        musicQueue.current?.let { suggestionRequest?.invoke(this,it) }
+                        publish();return
+                    }
                 }
                 if(prepared || browserNeedsReload){navigate();return}
                 script("m.muted=false;m.volume=1;m.play().catch(()=>{});")
@@ -449,7 +503,11 @@ class BrowserPlaybackService : MediaBrowserService() {
                 if(wantsPlayback) {
                     if(musicQueue.repeat==2){script("m.currentTime=0;m.play().catch(()=>{});")}
                     else if(musicQueue.next(true))navigate()
-                    else advanceSuggestion()
+                    else if(autoplay&&advanceSuggestion())return
+                    else if(autoplay&&canRequestSuggestion) {
+                        pendingNext=true
+                        musicQueue.current?.let { suggestionRequest?.invoke(this,it) }
+                    }
                 }
             } else if(!data.optBoolean("ended"))handledEnd=false
         } catch (_: Exception) { observed = "Browser observation unavailable"; publish() }
@@ -473,19 +531,19 @@ class BrowserPlaybackService : MediaBrowserService() {
         builder.addCustomAction("shuffle",if(musicQueue.shuffle)"Disable shuffle" else "Enable shuffle",android.R.drawable.ic_menu_sort_by_size)
         builder.addCustomAction("repeat","Change repeat",android.R.drawable.ic_menu_rotate)
         session.setPlaybackState(builder.build())
-        val metadata = "${snapshot.title}|${snapshot.artist}|$duration"
-        if(metadata != lastMetadata) { lastMetadata = metadata; session.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,snapshot.title).putString(MediaMetadata.METADATA_KEY_ARTIST,snapshot.artist).putString(MediaMetadata.METADATA_KEY_MEDIA_ID,snapshot.videoId).putLong(MediaMetadata.METADATA_KEY_DURATION,duration).build()) }
-        val queueKey=musicQueue.songs.joinToString("|") { "${it.id}:${it.title}" }
-        if(queueKey!=lastQueue){lastQueue=queueKey;session.setQueue(musicQueue.songs.mapIndexed { n,s -> MediaSession.QueueItem(MediaDescription.Builder().setMediaId(s.id).setTitle(s.title).setSubtitle(s.artist).build(),n.toLong()) });session.setQueueTitle("VYBE queue")}
         diagnostics = "$observed${if(pending.isEmpty()) "" else " ? awaiting $pending"}\n${filter.status} ? ${if(filtersReady) "EasyList + EasyPrivacy enforced" else "preparing filters"} ? blocked ${blocked.get()} (${listBlocked.get()} list matches) ? ${Uri.parse(page).host.orEmpty()} ? last pause $pauseCause ? focus owner Chromium\n$health"
-        mutablePlayer.value = snapshot
+        val next = snapshot
+        val metadata = "${next.videoId}|${next.title}|${next.artist}|$duration"
+        if(metadata != lastMetadata) { lastMetadata = metadata; session.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,next.title).putString(MediaMetadata.METADATA_KEY_ARTIST,next.artist).putString(MediaMetadata.METADATA_KEY_MEDIA_ID,next.videoId).putLong(MediaMetadata.METADATA_KEY_DURATION,duration).build()) }
+        if(next.songs!=lastQueue){lastQueue=next.songs;session.setQueue(next.songs.mapIndexed { n,s -> MediaSession.QueueItem(MediaDescription.Builder().setMediaId(s.id).setTitle(s.title).setSubtitle(s.artist).build(),n.toLong()) });session.setQueueTitle("VYBE queue")}
+        mutablePlayer.value = next
         val notificationKey = "$metadata|$state"
-        if(notificationKey != lastNotification) { lastNotification = notificationKey; getSystemService(NotificationManager::class.java).notify(440, notification()) }
+        if(notificationKey != lastNotification) { lastNotification = notificationKey; getSystemService(NotificationManager::class.java).notify(440, notification(next)) }
     }
-    private fun notification(): Notification {
+    private fun notification(player: BrowserPlayerState = snapshot): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, playerActivity), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val builder = Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_media_play).setContentTitle(snapshot.title)
-            .setContentText(snapshot.artist.ifBlank { "YouTube" }).setContentIntent(open).setOnlyAlertOnce(true).setOngoing(playing)
+        val builder = Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_media_play).setContentTitle(player.title)
+            .setContentText(player.artist.ifBlank { "YouTube" }).setContentIntent(open).setOnlyAlertOnce(true).setOngoing(playing)
             .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0,1,2))
         listOf("previous", if(playing) "pause" else "play", "next").forEachIndexed { n, action ->
             val pi = PendingIntent.getService(this, n + 1, Intent(this, BrowserPlaybackService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -534,14 +592,17 @@ class BrowserPlaybackService : MediaBrowserService() {
     companion object {
         private val mutablePlayer = MutableStateFlow(BrowserPlayerState())
         val state = mutablePlayer.asStateFlow()
+        val presentation = state.map { it.presentation() }.distinctUntilChanged()
+        val progress = state.map { it.progress() }.distinctUntilChanged()
         val latest get() = state.value
         var searchRequest: ((BrowserPlaybackService,String,Boolean)->Unit)? = null
+        var suggestionRequest: ((BrowserPlaybackService,QueueSong)->Unit)? = null
         var songObserved: ((QueueSong)->Unit)? = null
         var taskRemoved: ((BrowserPlaybackService)->Unit)? = null
         var destroyed: ((BrowserPlaybackService)->Unit)? = null
         const val FIXTURE = "https://muse.invalid/lab"
         private const val CHANNEL = "browser_playback_lab"
-        private const val OBSERVE = """(()=>{const m=(document.querySelector('video.html5-main-video')||document.querySelector('video,audio'));const a=document.querySelector('ytm-slim-owner-renderer img,ytm-video-owner-renderer img,#owner img');return JSON.stringify(m?{present:true,paused:m.paused,muted:m.muted,volume:m.volume,ended:m.ended,ready:m.readyState,position:Number.isFinite(m.currentTime)?m.currentTime:0,duration:Number.isFinite(m.duration)?m.duration:0,title:document.title,avatar:a?.src||'',adsRemoved:window.__vybeAdsRemoved||0,error:m.error?.code||0,health:window.__vybeHealth?.read(m)}:{present:false,title:document.title});})()"""
+        private const val OBSERVE = """(()=>{const m=(document.querySelector('video.html5-main-video')||document.querySelector('video,audio'));const a=document.querySelector('ytm-slim-owner-renderer img,ytm-video-owner-renderer img,#owner img');return JSON.stringify(m?{present:true,paused:m.paused,muted:m.muted,volume:m.volume,ended:m.ended,ready:m.readyState,position:Number.isFinite(m.currentTime)?m.currentTime:0,duration:Number.isFinite(m.duration)?m.duration:0,title:document.title,avatar:a?.src||'',adsRemoved:window.__vybeAdsRemoved||0,error:m.error?.code||0,health:window.__vybeHealth?.read(m,false)}:{present:false,title:document.title});})()"""
         // Only the browser lab page receives this script; the official API player is unused.
         private const val BACKGROUND_SCRIPT = """(()=>{for(const [k,v] of [['hidden',false],['visibilityState','visible'],['webkitHidden',false],['webkitVisibilityState','visible']]){try{Object.defineProperty(document,k,{get:()=>v,configurable:true})}catch(e){}}for(const t of ['visibilitychange','webkitvisibilitychange'])document.addEventListener(t,e=>e.stopImmediatePropagation(),true);})()"""
     }

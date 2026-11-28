@@ -19,11 +19,15 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.allen.vybe.browser.*
 import com.allen.vybe.designsystem.*
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
 fun SettingsScreen(vm: MuseViewModel,back: ()->Unit,connect: ()->Unit,disconnect: ()->Unit,browser: ()->Unit,open: (String)->Unit) {
     val account by vm.account.collectAsStateWithLifecycle()
-    val player by BrowserPlaybackService.state.collectAsStateWithLifecycle()
+    val sleepUntil by remember {
+        BrowserPlaybackService.state.map { it.sleepUntil }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = BrowserPlaybackService.latest.sleepUntil)
     val engine by vm.music.engine.collectAsStateWithLifecycle()
     val autoplay by vm.music.autoplay.collectAsStateWithLifecycle()
     var clear by rememberSaveable{mutableStateOf(false)}
@@ -48,7 +52,7 @@ fun SettingsScreen(vm: MuseViewModel,back: ()->Unit,connect: ()->Unit,disconnect
         item{SettingsGroup {
             ListItem(headlineContent={Text("Autoplay")},supportingContent={Text("Continue with suggested songs when your queue ends")},leadingContent={Icon(Icons.Rounded.AutoAwesome,null)},trailingContent={Switch(autoplay,vm.music::setAutoplay)},colors=ListItemDefaults.colors(containerColor=androidx.compose.ui.graphics.Color.Transparent))
             ActionRow(Icons.Rounded.Bedtime,"Sleep timer"){timer=true}
-            Text(if(player.sleepUntil>0)"Music pauses when your timer ends." else "Let the music fade into your night.",Modifier.padding(start=56.dp,end=18.dp,bottom=16.dp),style=MaterialTheme.typography.bodySmall,color=Muted)
+            Text(if(sleepUntil>0)"Music pauses when your timer ends." else "Let the music fade into your night.",Modifier.padding(start=56.dp,end=18.dp,bottom=16.dp),style=MaterialTheme.typography.bodySmall,color=Muted)
         }}
         item{SectionTitle("Your assistant")}
         item{WakeVoiceSettings(vm::notify)}
@@ -74,7 +78,7 @@ fun SettingsScreen(vm: MuseViewModel,back: ()->Unit,connect: ()->Unit,disconnect
         }}
         item{Spacer(Modifier.height(12.dp))}
     }
-    if(timer)SleepTimerDialog(player.sleepUntil,{timer=false}){minutes->engine?.sleep(minutes);if(engine==null)vm.notify("Start a song before setting a sleep timer.");timer=false}
+    if(timer)SleepTimerDialog(sleepUntil,{timer=false}){minutes->engine?.sleep(minutes);if(engine==null)vm.notify("Start a song before setting a sleep timer.");timer=false}
     if(signOut)AlertDialog(onDismissRequest={signOut=false},title={Text("Disconnect YouTube?")},text={Text("Your local likes and playlists stay on this phone. You can reconnect any time.")},confirmButton={TextButton(onClick={disconnect();signOut=false}){Text("Disconnect")}},dismissButton={TextButton(onClick={signOut=false}){Text("Cancel")}})
     if(clear)AlertDialog(onDismissRequest={clear=false},title={Text("Clear your history?")},text={Text("This removes listening history and recent searches from this phone. Likes and playlists stay saved.")},confirmButton={TextButton(onClick={vm.clearHistory();clear=false}){Text("Clear history")}},dismissButton={TextButton(onClick={clear=false}){Text("Cancel")}})
 }

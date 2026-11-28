@@ -29,7 +29,9 @@ class WakeVoiceService: Service() {
         private const val CHANNEL="vybe_voice"
         private const val NOTIFICATION=904
     }
-    private val worker=Executors.newSingleThreadExecutor()
+    private val worker=Executors.newSingleThreadExecutor { task ->
+        Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND); task.run() }, "offline-voice")
+    }
     private val main=Handler(Looper.getMainLooper())
     @Volatile private var running=false
     @Volatile private var recorder: AudioRecord?=null

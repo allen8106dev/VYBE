@@ -15,6 +15,8 @@ data class SongEntity(@PrimaryKey val id: String, val title: String, val artist:
 
 @Entity(tableName = "playlists")
 data class PlaylistEntity(@PrimaryKey val id: String, val title: String, val description: String = "")
+data class PlaylistSummary(val id: String, val title: String, val description: String, val count: Int)
+private const val PLAYLIST_SUMMARIES = "SELECT playlists.id, playlists.title, playlists.description, COUNT(entries.trackId) AS count FROM playlists LEFT JOIN entries ON playlists.id = entries.playlistId GROUP BY playlists.id ORDER BY playlists.title COLLATE NOCASE"
 @Entity(tableName = "entries", primaryKeys = ["playlistId", "trackId"], foreignKeys = [ForeignKey(entity = PlaylistEntity::class, parentColumns = ["id"], childColumns = ["playlistId"], onDelete = ForeignKey.CASCADE)], indices = [Index("playlistId")])
 data class EntryEntity(val playlistId: String, val trackId: String, val position: Int)
 @Entity(tableName = "favourites")
@@ -31,6 +33,8 @@ interface LibraryDao {
     @Query("SELECT songs.* FROM songs INNER JOIN history ON songs.id=history.trackId ORDER BY history.lastPlayed DESC LIMIT 50") fun recentSongs(): Flow<List<SongEntity>>
     @Query("SELECT * FROM playlists ORDER BY title COLLATE NOCASE") fun observePlaylists(): Flow<List<PlaylistEntity>>
     @Query("SELECT * FROM playlists ORDER BY title COLLATE NOCASE") suspend fun playlists(): List<PlaylistEntity>
+    @Query(PLAYLIST_SUMMARIES) fun observePlaylistSummaries(): Flow<List<PlaylistSummary>>
+    @Query(PLAYLIST_SUMMARIES) suspend fun playlistSummaries(): List<PlaylistSummary>
     @Insert suspend fun create(playlist: PlaylistEntity)
     @Query("UPDATE playlists SET title = :title, description = :description WHERE id = :id") suspend fun rename(id: String, title: String, description: String)
     @Query("DELETE FROM playlists WHERE id = :id") suspend fun delete(id: String)
