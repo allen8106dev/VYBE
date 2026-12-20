@@ -35,6 +35,8 @@ adb pull /sdcard/Android/data/com.allen.vybe/files/ui-frame-times.txt
 
 ## Evidence and remaining work
 
+- [Spotify and YouTube Music comparison, offline options and recommendation roadmap](docs/PREMIUM_COMPARISON.md)
+
 - [Progress and feature matrix](docs/PROGRESS.md)
 - [Test results](docs/TEST_RESULTS.md)
 - [Architecture](docs/ARCHITECTURE.md)

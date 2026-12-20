@@ -10,11 +10,8 @@ import com.allen.vybe.browser.*
 import com.allen.vybe.data.SongEntity
 import com.allen.vybe.catalog.SongRecommendations
 import com.allen.vybe.domain.*
-import com.google.android.gms.auth.api.identity.*
-import com.google.android.gms.common.api.Scope
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.tasks.await
 
 /** One application-owned connection; navigation never replaces the browser. */
 class MusicController(private val app: MuseApplication) {
@@ -30,16 +27,30 @@ class MusicController(private val app: MuseApplication) {
     private var continuationJob: Job?=null
     private var continuationRequest: Pair<Long,String>?=null
     fun setAutoplay(enabled: Boolean) { scope.launch { app.preferences.autoplay(enabled) } }
+    private var mixIndex = 0
     fun refreshRecommendations(seed: Track?,refresh: Boolean=false) {
         if(!refresh && recommendationsJob?.isActive==true)return
         recommendationsJob?.cancel()
         recommendationsJob=scope.launch {
             mutableRecommendations.value=mutableRecommendations.value.copy(loading=true,message=null)
             try {
-                val recent=app.database.library().recentSongs().first().map { it.track() }
-                val tracks=suggestionSource.songs(seed,recent+listOfNotNull(seed),refresh).filterNot { it.id in favourites.value }
-                mutableRecommendations.value=RecommendationState(tracks,message=if(tracks.isEmpty())"No new suggestions yet. Try another artist." else null)
-            } catch(cancelled: CancellationException){throw cancelled}
+                val recent = recentTracks.value
+                val liked = likedTracks.value
+                val seeds = withContext(Dispatchers.Default) {
+                    RecommendationPolicy.collections(recent, liked).take(6).map { it.first() }
+                }.ifEmpty { listOfNotNull(seed) }
+                if (refresh) mixIndex++
+                val focus = seeds.getOrNull(mixIndex % seeds.size.coerceAtLeast(1))
+                val excluded = recent + liked + listOfNotNull(seed)
+                val fresh = suggestionSource.songs(focus, excluded, refresh, priority = refresh)
+                val cached = suggestionSource.cachedFor(seeds)
+                val tracks = withContext(Dispatchers.Default) {
+                    RecommendationPolicy.mix(fresh.take(4) + cached + fresh, excluded)
+                }
+                mutableRecommendations.value = RecommendationState(tracks = tracks,
+                    message = if (tracks.isEmpty()) "No new suggestions yet. Try another artist." else null,
+                    inspiration = focus?.artist?.let(RecommendationPolicy::artistName))
+            } catch(cancelled: CancellationException){mutableRecommendations.value=mutableRecommendations.value.copy(loading=false);throw cancelled}
             catch(_: Exception){mutableRecommendations.value=mutableRecommendations.value.copy(loading=false,message="Suggestions are unavailable. Try again later.")}
         }
     }
@@ -159,7 +170,7 @@ class MusicController(private val app: MuseApplication) {
                 val online=try { suggestionSource.songs(current,recent+queued) }
                 catch(cancelled: CancellationException){throw cancelled}
                 catch(_: Exception){emptyList()}
-                val tracks=RecommendationPolicy.select(online+fallback,queued)
+                val tracks=RecommendationPolicy.mix(online+fallback,queued)
                 service.offerSuggestions(version,seedId,tracks.map { QueueSong(it.id,it.title,it.artist,it.artistArtworkUri.orEmpty()) })
             } catch(cancelled: CancellationException){throw cancelled}
             catch(_: Exception){service.offerSuggestions(version,seedId,emptyList())}
@@ -215,7 +226,7 @@ class MusicController(private val app: MuseApplication) {
                         } catch(cancelled: CancellationException) { throw cancelled }
                         catch(_: Exception) { emptyList() }
                         val searchFallback=mutableRequestedSearch.value?.takeIf { result -> result.tracks.any { it.id==seed.id } }?.tracks.orEmpty()
-                        val candidates=RecommendationPolicy.select(online+mutableRecommendations.value.tracks+local+searchFallback,queueTracks)
+                        val candidates=RecommendationPolicy.mix(online+mutableRecommendations.value.tracks+local+searchFallback,queueTracks)
                         service.fillQueueWithSuggestions(version,seed.id,candidates.map { QueueSong(it.id,it.title,it.artist,it.artistArtworkUri.orEmpty()) })
                     } catch(cancelled: CancellationException) { throw cancelled }
                     catch(_: Exception) { /* Recommendation discovery must never interrupt playback. */ }
@@ -287,9 +298,10 @@ class MusicController(private val app: MuseApplication) {
             service?.reportError(null)
             try {
                 if(!app.youtube.connected){
-                    val grant=Identity.getAuthorizationClient(app).authorize(AuthorizationRequest.builder().setRequestedScopes(listOf(Scope("https://www.googleapis.com/auth/youtube.force-ssl"))).build()).await()
+                    check(app.restoreAccount) { "Connect YouTube in VYBE Settings to search for songs." }
+                    val grant=app.googleGrant()
                     check(!grant.hasResolution()&&!grant.accessToken.isNullOrBlank()) { "Connect YouTube in VYBE Settings to search for songs." }
-                    app.youtube.connect(grant.accessToken!!)
+                    if (!app.youtube.connected && app.restoreAccount) app.youtube.connect(grant.accessToken!!)
                 }
                 val page=app.youtube.search(query)
                 val results=page.tracks.filter { it.available }
@@ -305,5 +317,5 @@ class MusicController(private val app: MuseApplication) {
 
 fun QueueSong.track()=Track(id,title,artist,Source.YOUTUBE,artworkUri=youtubeArtwork(id),artistArtworkUri=artistImage.ifBlank { null })
 
-data class RecommendationState(val tracks: List<Track> = emptyList(),val loading: Boolean=false,val message: String?=null)
+data class RecommendationState(val inspiration: String?=null, val tracks: List<Track> = emptyList(),val loading: Boolean=false,val message: String?=null)
 private data class AutoplaySeed(val id: String,val songs: List<QueueSong>,val index: Int,val repeat: Int,val playing: Boolean)

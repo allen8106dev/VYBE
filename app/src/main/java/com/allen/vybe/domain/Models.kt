@@ -47,3 +47,5 @@ object QueueManager {
     fun playable(tracks: List<Track>) = tracks.filter { it.source == Source.YOUTUBE && it.available && it.id.matches(Regex("[A-Za-z0-9_-]{11}")) }
 }
 fun validName(name: String): String = name.trim().also { require(it.isNotEmpty() && it.length <= 150) { "Use a name between 1 and 150 characters." } }
+
+data class AlbumPlaylist(val id: String, val title: String, val publisher: String, val artwork: String?)

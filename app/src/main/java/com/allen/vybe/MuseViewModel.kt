@@ -3,11 +3,8 @@ package com.allen.vybe
 import android.app.Application
 import android.app.PendingIntent
 import android.os.SystemClock
-import com.google.android.gms.auth.api.identity.*
-import com.google.android.gms.common.api.Scope
 import com.google.android.gms.common.api.ApiException
 import com.allen.vybe.auth.authorizationErrorMessage
-import kotlinx.coroutines.tasks.await
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.allen.vybe.catalog.*
@@ -46,15 +43,11 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
     fun authorizationLaunched() { pendingAuthorization.value = null }
     fun authorize() {
         if (mutableAccount.value.loading) return
+        authorizationJob?.cancel()
         authorizing()
         authorizationJob = viewModelScope.launch {
             try {
-                val client = Identity.getAuthorizationClient(app)
-                app.youtube.takeInvalidToken()?.let { client.clearToken(ClearTokenRequest.builder().setToken(it).build()).await() }
-                // Android OAuth client is resolved by package + signing SHA-1 in Cloud Console.
-                // No client ID / Web client is used unless a backend offline-code flow is added.
-                val request = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope("https://www.googleapis.com/auth/youtube.force-ssl"))).build()
-                val result = client.authorize(request).await()
+                val result = app.googleGrant()
                 if (result.hasResolution()) {
                     pendingAuthorization.value = requireNotNull(result.pendingIntent)
                 } else connect(result.accessToken)
@@ -76,9 +69,11 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
     fun connect(token: String?) {
         if (token.isNullOrBlank()) { authFailed(); return }
         searchGeneration++; searchJob?.cancel(); searchCache.clear()
+        app.restoreAccount = true
         app.youtube.connect(token); mutableAccount.value = AccountState(connected = true); refreshCloud()
     }
     fun disconnect(): String? {
+        app.restoreAccount = false
         music.disconnect()
         authorizationJob?.cancel(); pendingAuthorization.value = null
         searchGeneration++; searchJob?.cancel(); playlistJob?.cancel(); cloudJob?.cancel(); operationJob?.cancel()
@@ -255,6 +250,12 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
         repository(playlist.cloud).move(playlist.id, track, index)
         select(playlist.id, playlist.cloud)
     }
+    fun saveAlbum(album: AlbumPlaylist, songs: List<Track>) = action {
+        app.localPlaylists.copy(album.title.take(150), "YouTube playlist by ${album.publisher}", songs)
+        notify("Saved ${songs.size} songs as a playlist. Playback needs internet.")
+    }
+    suspend fun albums(term: String) = app.youtube.albumPlaylists(term)
+    suspend fun albumTracks(id: String) = app.youtube.albumTracks(id)
     fun like(track: Track) {music.like(track)}
     fun follow(name: String) = action { if (name in artists.value) dao.unfollow(name) else dao.follow(ArtistEntity(name)) }
     fun clearHistory() = action { dao.clearHistory(); app.preferences.clearSearches(); music.clearRecommendations(); notify("Listening and search history cleared.") }
@@ -266,12 +267,27 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
             if(result.loading||musicSearchGeneration==searchGeneration)mutableSearch.value=result
             if(app.youtube.connected&&!mutableAccount.value.connected)mutableAccount.value=AccountState(connected=true)
         } }
+        viewModelScope.launch {
+            app.youtube.requiresConsent.collect { expired ->
+                if (expired && !app.youtube.connected) {
+                    mutableAccount.value = AccountState(error = "Google needs you to reconnect YouTube.")
+                    mutableCloud.value = emptyList()
+                    searchCache.clear()
+                    if (mutablePlaylist.value.playlist?.cloud == true) mutablePlaylist.value = PlaylistState()
+                }
+            }
+        }
+        if (app.youtube.connected) refreshCloud()
+    }
+    fun restoreOnStart() {
+        if (!app.restoreAccount || app.youtube.connected || mutableAccount.value.loading ||
+            authorizationJob?.isActive == true || app.youtube.requiresConsent.value) return
         authorizationJob=viewModelScope.launch {
             try {
-                val result=Identity.getAuthorizationClient(app).authorize(AuthorizationRequest.builder().setRequestedScopes(listOf(Scope("https://www.googleapis.com/auth/youtube.force-ssl"))).build()).await()
-                if(!result.hasResolution()&&!result.accessToken.isNullOrBlank())connect(result.accessToken)
-            }catch(cancelled: CancellationException){throw cancelled}
-            catch(_: Exception){ /* Reconnection stays an explicit account action if no saved grant exists. */ }
+                val result = app.googleGrant()
+                if (!app.youtube.connected && !result.hasResolution() && !result.accessToken.isNullOrBlank()) connect(result.accessToken)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { /* Settings allows manual retry if Play services is offline. */ }
         }
     }
 }

@@ -25,17 +25,18 @@ fun apiErrorMessage(status: Int, reason: String): String = when {
     status in 500..599 -> "YouTube is unavailable. Try again later."
     else -> "YouTube could not complete this action ($status)."
 }
-class YouTubeRepository : MusicCatalogProvider, MusicSearchService, PlaylistRepository {
-    @Volatile private var token: String? = null
-    @Volatile private var generation = 0
-    @Volatile private var invalidToken: String? = null
-    fun takeInvalidToken(): String? = invalidToken.also { invalidToken = null }
-    val connected get() = token != null
-    fun connect(accessToken: String) { require(accessToken.isNotBlank()); generation++; token = accessToken }
-    fun disconnect(): String? { generation++; val previous = token ?: invalidToken; token = null; invalidToken = null; return previous }
+class YouTubeRepository(renew: suspend (String) -> String? = { null }) : MusicCatalogProvider, MusicSearchService, PlaylistRepository {
+    private val session = com.allen.vybe.auth.GoogleSession(renew)
+    val requiresConsent = session.requiresConsent
+    val connected get() = session.connected
+    fun connect(accessToken: String) = session.connect(accessToken)
+    fun disconnect() = session.disconnect()
     private suspend fun request(path: String, params: Map<String, String> = emptyMap(), method: String = "GET", body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
-        val activeToken = token ?: throw IllegalStateException("Connect your YouTube account in Settings first.")
-        val requestGeneration = generation
+        session.execute({ it is YouTubeException && it.status == 401 }) { token ->
+            send(path, params, method, body, token)
+        }
+    }
+    private suspend fun send(path: String, params: Map<String,String>, method: String, body: JSONObject?, activeToken: String): JSONObject {
         val query = params.entries.joinToString("&") { (key, value) -> "${encode(key)}=${encode(value)}" }
         val connection = URI("https://www.googleapis.com/youtube/v3/$path?$query").toURL().openConnection() as HttpURLConnection
         connection.requestMethod = method
@@ -58,17 +59,17 @@ class YouTubeRepository : MusicCatalogProvider, MusicSearchService, PlaylistRepo
                 result.toString()
             }.orEmpty()
             coroutineContext.ensureActive()
-            check(requestGeneration == generation) { "The connected account changed. Please retry." }
+            if (status == 401) throw YouTubeException(401, "unauthorized")
             val json = if (text.isBlank()) JSONObject() else JSONObject(text)
             if (status !in 200..299) {
                 val reason = json.optJSONObject("error")?.optJSONArray("errors")?.optJSONObject(0)?.optString("reason").orEmpty()
-                if (status == 401) { invalidToken = activeToken; token = null }
+
                 // Only fixed endpoint names and machine-readable reason codes are diagnostic data.
                 // Never include response bodies, request parameters, tokens or account details.
                 val safeReason = reason.takeIf { it.matches(Regex("[A-Za-z][A-Za-z0-9_]{0,79}")) } ?: "unspecified"
                 throw YouTubeException(status, reason, "$method $path: HTTP $status, $safeReason")
             }
-            json
+            return json
         } finally { connection.disconnect() }
     }
     override suspend fun search(query: String, page: String?): SearchPage = withContext(Dispatchers.Default) {
@@ -85,6 +86,21 @@ class YouTubeRepository : MusicCatalogProvider, MusicSearchService, PlaylistRepo
         }
         SearchPage(withChannelImages(tracks), channels, json.optString("nextPageToken").ifBlank { null })
     }
+    suspend fun albumPlaylists(term: String) = withContext(Dispatchers.Default) {
+        val json = request("search", mapOf("part" to "snippet", "type" to "playlist",
+            "q" to "${term.take(180)} album", "maxResults" to "12"))
+        json.optJSONArray("items").objects().mapNotNull { item ->
+            val id = item.optJSONObject("id")?.optString("playlistId") ?: return@mapNotNull null
+            val snippet = item.optJSONObject("snippet") ?: return@mapNotNull null
+            AlbumPlaylist(id, clean(snippet.optString("title")), clean(snippet.optString("channelTitle")), thumbnail(snippet))
+        }.distinctBy { it.id }
+    }
+
+    suspend fun albumTracks(id: String) = withContext(Dispatchers.Default) {
+        val json = request("playlistItems", mapOf("part" to "snippet", "playlistId" to id, "maxResults" to "50"))
+        QueueManager.playable(json.optJSONArray("items").objects().map(::playlistTrack)).distinctBy { it.id }
+    }
+
     private fun thumbnail(snippet: JSONObject): String? = snippet.optJSONObject("thumbnails")?.let {
         (it.optJSONObject("high") ?: it.optJSONObject("medium") ?: it.optJSONObject("default"))?.optString("url")?.takeIf { url -> url.startsWith("https://") }
     }
@@ -134,12 +150,13 @@ class YouTubeRepository : MusicCatalogProvider, MusicSearchService, PlaylistRepo
         val s = it.getJSONObject("snippet")
         MusicPlaylist(it.getString("id"), clean(s.getString("title")), s.optString("description"), it.optJSONObject("contentDetails")?.optInt("itemCount") ?: 0, true)
     } }
-    override suspend fun contents(id: String) = withContext(Dispatchers.Default) { withChannelImages(all("playlistItems", mapOf("part" to "snippet,contentDetails,status", "playlistId" to id)).map {
+    override suspend fun contents(id: String) = withContext(Dispatchers.Default) { withChannelImages(all("playlistItems", mapOf("part" to "snippet,contentDetails,status", "playlistId" to id)).map(::playlistTrack)) }
+    private fun playlistTrack(it: JSONObject): Track {
         val s = it.getJSONObject("snippet"); val video = s.optJSONObject("resourceId")?.optString("videoId").orEmpty()
         val title = clean(s.optString("title", "Unavailable video"))
-        Track(video, title, clean(s.optString("videoOwnerChannelTitle", s.optString("channelTitle"))), Source.YOUTUBE,
+        return Track(video, title, clean(s.optString("videoOwnerChannelTitle", s.optString("channelTitle"))), Source.YOUTUBE,
             artworkUri = thumbnail(s), itemId = it.getString("id"), available = video.isNotBlank() && title !in setOf("Deleted video", "Private video"), channelId = s.optString("videoOwnerChannelId"))
-    }) }
+    }
     override suspend fun create(title: String): String = request("playlists", mapOf("part" to "snippet,status"), "POST",
         JSONObject().put("snippet", JSONObject().put("title", validName(title))).put("status", JSONObject().put("privacyStatus", "private"))).getString("id")
     override suspend fun rename(id: String, title: String, description: String) {

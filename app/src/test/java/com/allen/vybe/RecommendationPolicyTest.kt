@@ -25,4 +25,13 @@ class RecommendationPolicyTest {
         assertEquals("Artist music",RecommendationPolicy.query(song(1).copy(artist="ArtistVEVO")))
         assertEquals("Song 1 music",RecommendationPolicy.query(song(1).copy(artist="")))
     }
+
+    @Test fun mixesGroupChannelAliasesAndDeduplicateLikedPlays() {
+        val a = song(1).copy(artist = "ArtistVEVO")
+        val b = song(2).copy(artist = "Artist - Topic")
+        val c = song(3).copy(artist = "Other")
+        assertEquals(listOf(listOf(a,b), listOf(c)), RecommendationPolicy.collections(listOf(c,a), listOf(a,b)))
+        assertEquals(listOf(a,c,b), RecommendationPolicy.mix(listOf(a,b,c), emptyList()))
+        assertEquals(listOf(b,c), RecommendationPolicy.mix(listOf(a,b,c), listOf(a)))
+    }
 }

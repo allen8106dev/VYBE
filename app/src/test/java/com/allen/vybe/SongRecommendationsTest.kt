@@ -47,4 +47,16 @@ class SongRecommendationsTest {
         yield();source.clear();gate.complete(Unit)
         assertTrue(pending.await().isEmpty())
     }
+
+    @Test fun throttledHomeDoesNotBlockPriorityPlayback() = runBlocking {
+        val waiting = CompletableDeferred<Unit>()
+        val source = SongRecommendations({ listOf(fresh) }, { 1000L }, { waiting.await() })
+        source.songs(seed, emptyList())
+        val home = launch { source.songs(seed.copy(artist = "Other"), emptyList()) }
+        yield()
+        withTimeout(2000) {
+            assertEquals(listOf(fresh), source.songs(seed.copy(artist = "Now"), emptyList(), priority = true))
+        }
+        home.cancelAndJoin()
+    }
 }

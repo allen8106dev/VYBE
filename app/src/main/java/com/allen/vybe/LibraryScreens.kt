@@ -33,6 +33,8 @@ fun SearchScreen(vm: MuseViewModel,play: (Track)->Unit,add: (Track)->Unit,openCh
     var query by remember(state.query) {mutableStateOf(state.query)}
     var filter by rememberSaveable {mutableStateOf("Songs")}
     var searchFocused by remember {mutableStateOf(false)}
+    var albumQuery by rememberSaveable { mutableStateOf<String?>(null) }
+    albumQuery?.let { AlbumBrowser(vm, it) { albumQuery = null } }
     fun submit(){vm.search(query)}
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         item {PageTitle("Search","A song, an artist, a whole new mood.")}
@@ -41,6 +43,12 @@ fun SearchScreen(vm: MuseViewModel,play: (Track)->Unit,add: (Track)->Unit,openCh
                 ActionIcon(Icons.Rounded.Mic,"Find and play a song by voice",click=onVoice)
                 ActionIcon(Icons.AutoMirrored.Rounded.ArrowForward,"Submit search",enabled=query.isNotBlank(),click=::submit)
             }},singleLine=true,keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),keyboardActions=KeyboardActions(onSearch={submit()}))
+            if (account.connected && query.isNotBlank()) {
+                TextButton(onClick = { albumQuery = query.trim() }) {
+                    Icon(Icons.Rounded.Album, null)
+                    Text("Find album playlists", Modifier.padding(start = 8.dp))
+                }
+            }
             if(state.submitted||state.tracks.isNotEmpty()||state.channels.isNotEmpty())Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf("Songs","Channels").forEach {name->FilterChip(filter==name,{filter=name},label={Text(name)})}}
         }
         if(!account.connected)item {

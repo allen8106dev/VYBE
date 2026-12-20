@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
         setContent { VYBETheme { MuseApp(model, onConnect = model::authorize, onDisconnect = ::disconnect, incomingSearch = incomingSearch, incomingVoice = incomingVoice) } }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                model.restoreOnStart()
                 model.authorization.collect { pending ->
                     if (pending != null) {
                         model.authorizationLaunched()

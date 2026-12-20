@@ -196,6 +196,13 @@ fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play:
     val recent by vm.recentSongs.collectAsStateWithLifecycle()
     val liked by vm.likedSongs.collectAsStateWithLifecycle()
     val account by vm.account.collectAsStateWithLifecycle()
+    val collections by produceState<List<List<Track>>>(emptyList(), recent, liked) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            RecommendationPolicy.collections(recent, liked).filter { it.size >= 2 }.take(12)
+        }
+    }
+    var albumQuery by rememberSaveable { mutableStateOf<String?>(null) }
+    albumQuery?.let { AlbumBrowser(vm, it) { albumQuery = null } }
     val recommendations by vm.music.recommendations.collectAsStateWithLifecycle()
     val queueActive by remember {
         BrowserPlaybackService.state.map { it.videoId.isNotBlank() }.distinctUntilChanged()
@@ -230,6 +237,33 @@ fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play:
                 Row(Modifier.padding(18.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Rounded.AccountCircle,null,tint=MaterialTheme.colorScheme.primary);Column(Modifier.weight(1f).padding(horizontal=12.dp)){Text("Bring your library along",fontWeight=FontWeight.SemiBold);Text("Connect YouTube to search and sync playlists",style=MaterialTheme.typography.bodySmall,color=Muted)};Icon(Icons.AutoMirrored.Rounded.ArrowForward,null)}
             }
         }
+        if (collections.isNotEmpty()) item(key = "artist-mixes") {
+            SectionTitle("Artist mixes", "From your likes and recent plays")
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                items(collections, key = { it.first().id }) { songs ->
+                    val first = songs.first()
+                    val artist = RecommendationPolicy.artistName(first.artist)
+                    Column(Modifier.width(148.dp)) {
+                        Surface(onClick = { vm.play(songs) }, shape = RoundedCornerShape(20.dp)) {
+                            Box(Modifier.size(148.dp)) {
+                                RemoteArtwork(first.artistArtworkUri ?: first.artworkUri ?: youtubeArtwork(first.id),
+                                    artist, Modifier.fillMaxSize(), 320)
+                                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                                    listOf(Color.Transparent, Color.Black.copy(alpha = .85f)))))
+                                Row(Modifier.align(Alignment.BottomStart).padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.PlayArrow, "Play mix", tint = Color.White)
+                                    Text("${songs.size} songs", color = Color.White)
+                                }
+                            }
+                        }
+                        Text(artist, Modifier.padding(top = 6.dp), maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
+                        if (account.connected) TextButton(onClick = { albumQuery = artist }) { Text("Find albums") }
+                    }
+                }
+            }
+        }
         if(recent.isNotEmpty()) {
             item {SectionTitle("Back in rotation","Your recently played songs")}
             items(recent.take(8),key={it.id},contentType={"song"}){track->SavedTrackRow(vm,track,{play(track)},{more(track)})}
@@ -241,6 +275,9 @@ fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play:
                     ActionIcon(Icons.Rounded.Refresh,"Refresh recommendations",enabled=!recommendations.loading) {
                         vm.music.refreshRecommendations(recent.firstOrNull() ?: liked.firstOrNull(),true)
                     }
+                }
+                recommendations.inspiration?.takeIf { it.isNotBlank() }?.let {
+                    Text("Inspired by $it", color = Muted, style = MaterialTheme.typography.bodySmall)
                 }
                 if(recommendations.loading)LinearProgressIndicator(Modifier.fillMaxWidth())
                 if(recommendations.tracks.isEmpty()&&!recommendations.loading)Text(recommendations.message ?: "Listen to a song to find more music.",color=Muted,style=MaterialTheme.typography.bodySmall)
@@ -276,17 +313,26 @@ fun SongActions(vm: MuseViewModel,track: Track,dismiss: ()->Unit,playlist: ()->U
     val liked by vm.favourites.collectAsStateWithLifecycle()
     val context=LocalContext.current
     ModalBottomSheet(onDismissRequest=dismiss) {
-        Column(Modifier.padding(horizontal=20.dp).padding(bottom=28.dp)) {
+        LazyColumn(Modifier.padding(horizontal=20.dp).padding(bottom=28.dp)) { item {
             TrackRow(track,{play(track);dismiss()})
             HorizontalDivider(Modifier.padding(vertical=10.dp))
             ActionRow(Icons.Rounded.PlayArrow,"Play next"){vm.music.enqueue(track,true);dismiss()}
             ActionRow(Icons.AutoMirrored.Rounded.QueueMusic,"Add to queue"){vm.music.enqueue(track);dismiss()}
             ActionRow(if(track.id in liked)Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,if(track.id in liked)"Remove from liked songs" else "Like song"){vm.like(track);dismiss()}
             ActionRow(Icons.AutoMirrored.Rounded.PlaylistAdd,"Add to playlist",playlist)
+            ActionRow(Icons.AutoMirrored.Rounded.OpenInNew, "Open in YouTube Music") {
+                val uri = "https://music.youtube.com/watch?v=${track.id}".toUri()
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    vm.notify("Install YouTube Music or a browser to open this song.")
+                }
+                dismiss()
+            }
             ActionRow(Icons.Rounded.Share,"Share song"){
                 context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,"${track.title}\nhttps://www.youtube.com/watch?v=${track.id}"),"Share song"));dismiss()
             }
-        }
+        } }
     }
 }
 
