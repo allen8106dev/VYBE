@@ -52,7 +52,7 @@ fun SearchScreen(vm: MuseViewModel,play: (Track)->Unit,add: (Track)->Unit,openCh
             if(state.submitted||state.tracks.isNotEmpty()||state.channels.isNotEmpty())Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf("Songs","Channels").forEach {name->FilterChip(filter==name,{filter=name},label={Text(name)})}}
         }
         if(!account.connected)item {
-            Card(onClick=onAccount,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)) {Column(Modifier.fillMaxWidth().padding(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text("Connect to discover more",fontWeight=FontWeight.Bold);Text("Connect your YouTube account to search for songs and artists.",color=Muted);Text("Open Settings",color=MaterialTheme.colorScheme.primary)}}
+            Card(onClick=onAccount,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)) {Column(Modifier.fillMaxWidth().padding(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text("Connect YouTube to search",fontWeight=FontWeight.Bold);Text("Choose your Google account, allow access, and search for songs and artists.",color=Muted);Text("Choose Google account",color=MaterialTheme.colorScheme.primary)}}
         }
         if(searchFocused&&query.isBlank()&&recent.isNotEmpty()) {
             item{SectionTitle("Recent searches")}
@@ -76,35 +76,54 @@ fun SearchScreen(vm: MuseViewModel,play: (Track)->Unit,add: (Track)->Unit,openCh
 }
 
 @Composable
-fun LibraryScreen(vm: MuseViewModel,onOpen: (MusicPlaylist)->Unit,onOpenLiked: ()->Unit,onSettings: ()->Unit) {
-    val local by vm.playlists.collectAsStateWithLifecycle()
+fun LibraryScreen(vm: MuseViewModel,onOpen: (MusicPlaylist)->Unit,onOpenLiked: ()->Unit,onConnect: ()->Unit,onDownloads: (Boolean)->Unit) {
+    val pending by vm.pendingCount.collectAsStateWithLifecycle()
+    val progress by vm.migrationProgress.collectAsStateWithLifecycle()
     val cloud by vm.cloud.collectAsStateWithLifecycle()
     val liked by vm.likedSongs.collectAsStateWithLifecycle()
     val account by vm.account.collectAsStateWithLifecycle()
     var query by rememberSaveable{mutableStateOf("")}
     var newPlaylist by rememberSaveable{mutableStateOf(false)}
+    var addOptions by rememberSaveable{mutableStateOf(false)}
     var editingPlaylist by remember{mutableStateOf<MusicPlaylist?>(null)}
     var deletingPlaylist by remember{mutableStateOf<MusicPlaylist?>(null)}
     var alphabetical by rememberSaveable{mutableStateOf(true)}
-    val lists=remember(local,cloud,query,alphabetical) {
-        (local+cloud).filter{it.title.contains(query,true)}.let {
+    val lists=remember(cloud,query,alphabetical) {
+        cloud.filter{it.title.contains(query,true)}.let {
             if(alphabetical)it.sortedBy{p->p.title.lowercase()} else it.sortedByDescending{p->p.title.lowercase()}
         }
     }
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        item {PageTitle("Your library","Keep the songs that stay with you.",action={FilledTonalIconButton(onClick={newPlaylist=true}){Icon(Icons.Rounded.Add,"Create playlist")}})}
+        item {PageTitle("Your library","Keep the songs that stay with you.",action={FilledTonalIconButton(onClick={addOptions=true}){Icon(Icons.Rounded.Add,"Add to your library")}})}
+        item { TextButton(onClick = { onDownloads(false) }) {
+            Icon(Icons.Rounded.Download, null)
+            Text("Downloads", Modifier.padding(start = 8.dp))
+        } }
+        if (pending > 0) item {
+            Text(progress ?: if (account.connected) "$pending playlists awaiting YouTube verification"
+                else "Connect YouTube to move $pending playlists. Originals stay until verified.", color = Muted)
+        }
         if(query.isBlank()||"liked songs".contains(query.trim(),true))item{LikedSongsLibraryRow(liked.size,onOpenLiked)}
         item{OutlinedTextField(query,{query=it.take(150)},Modifier.fillMaxWidth().padding(vertical=8.dp),shape=RoundedCornerShape(18.dp),placeholder={Text("Search your library")},leadingIcon={Icon(Icons.Rounded.Search,null)},singleLine=true,trailingIcon={if(query.isNotBlank())ActionIcon(Icons.Rounded.Close,"Clear library search"){query=""}})}
-        item {Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Your playlists",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold);ActionIcon(Icons.Rounded.Add,"Create playlist"){newPlaylist=true};ActionIcon(Icons.AutoMirrored.Rounded.Sort,if(alphabetical)"Sort Z to A" else "Sort A to Z"){alphabetical=!alphabetical};if(account.connected)ActionIcon(Icons.Rounded.Refresh,"Refresh YouTube playlists",enabled=!account.loading,click=vm::refreshCloud)}}
-        if(lists.isEmpty()&&!account.loading)item{EmptyState(if(query.isBlank())"Make it a playlist" else "No matching playlists",if(query.isBlank())"Create a collection for your favourites, late nights or next road trip." else "Try a different playlist name.",Icons.AutoMirrored.Rounded.QueueMusic);Button(onClick={newPlaylist=true},modifier=Modifier.fillMaxWidth()){Text("Create playlist")}}
+        item {Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Your playlists",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold);ActionIcon(Icons.Rounded.Add,"Add to your library"){addOptions=true};ActionIcon(Icons.AutoMirrored.Rounded.Sort,if(alphabetical)"Sort Z to A" else "Sort A to Z"){alphabetical=!alphabetical};if(account.connected)ActionIcon(Icons.Rounded.Refresh,"Refresh YouTube playlists",enabled=!account.loading,click=vm::refreshCloud)}}
+        if(lists.isEmpty()&&!account.loading)item{EmptyState(if(query.isBlank())"Make it a playlist" else "No matching playlists",if(query.isBlank())"Create a collection for your favourites, late nights or next road trip." else "Try a different playlist name.",Icons.AutoMirrored.Rounded.QueueMusic);Button(onClick={addOptions=true},modifier=Modifier.fillMaxWidth()){Text("Add to your library")}}
         items(lists,key={"${it.cloud}-${it.id}"},contentType={"playlist"}){playlist->PlaylistRow(playlist,{onOpen(playlist)}){PlaylistOverflow(vm,playlist,{editingPlaylist=playlist},{deletingPlaylist=playlist})}}
         if(account.loading)item{LinearProgressIndicator(Modifier.fillMaxWidth())}
         account.error?.let{error->item{Text(error,color=MaterialTheme.colorScheme.error);TextButton(onClick=vm::refreshCloud){Text("Retry sync")}}}
-        if(!account.connected)item{OutlinedCard(onClick=onSettings,modifier=Modifier.fillMaxWidth().padding(top=12.dp)){Row(Modifier.padding(20.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Rounded.CloudQueue,null,tint=MaterialTheme.colorScheme.primary);Column(Modifier.weight(1f).padding(start=14.dp)){Text("Your YouTube playlists",fontWeight=FontWeight.SemiBold);Text("Connect your account to bring them here",color=Muted,style=MaterialTheme.typography.bodySmall)}}}}
+        if(!account.connected)item{OutlinedCard(onClick=onConnect,modifier=Modifier.fillMaxWidth().padding(top=12.dp)){Row(Modifier.padding(20.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Rounded.CloudQueue,null,tint=MaterialTheme.colorScheme.primary);Column(Modifier.weight(1f).padding(start=14.dp)){Text("Your YouTube playlists",fontWeight=FontWeight.SemiBold);Text("Choose a Google account to bring them here",color=Muted,style=MaterialTheme.typography.bodySmall)}}}}
     }
     editingPlaylist?.let{EditPlaylistDialog(vm,it){editingPlaylist=null}}
     deletingPlaylist?.let{DeletePlaylistDialog(vm,it,{deletingPlaylist=null})}
-    if(newPlaylist)CreatePlaylistDialog(account.connected,{newPlaylist=false}){name,inCloud->vm.create(name,inCloud);newPlaylist=false}
+    if(addOptions)AlertDialog(onDismissRequest={addOptions=false},title={Text("Add to your library")},text={Column {
+        TextButton(onClick={addOptions=false;if(account.connected)newPlaylist=true else onConnect()},modifier=Modifier.fillMaxWidth()) {
+            Icon(if(account.connected)Icons.Rounded.LibraryAdd else Icons.Rounded.AccountCircle,null)
+            Text(if(account.connected)"Create YouTube playlist" else "Connect YouTube to create a playlist",Modifier.padding(start=10.dp))
+        }
+        TextButton(onClick={addOptions=false;onDownloads(true)},modifier=Modifier.fillMaxWidth()) {
+            Icon(Icons.Rounded.FileOpen,null);Text("Import audio from this device",Modifier.padding(start=10.dp))
+        }
+    }},confirmButton={TextButton(onClick={addOptions=false}){Text("Done")}})
+    if(newPlaylist && account.connected)NameDialog("New private YouTube playlist","",{newPlaylist=false}){name->vm.create(name);newPlaylist=false}
 }
 
 @Composable
@@ -142,7 +161,7 @@ fun PlaylistRow(playlist: MusicPlaylist,open: ()->Unit,options: (@Composable ()-
     Surface(onClick=open,shape=RoundedCornerShape(20.dp),color=MaterialTheme.colorScheme.surface,modifier=Modifier.fillMaxWidth()) {
         Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
             Box(Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.primaryContainer),contentAlignment=Alignment.Center){Icon(Icons.AutoMirrored.Rounded.QueueMusic,null,Modifier.size(28.dp),tint=MaterialTheme.colorScheme.primary)}
-            Column(Modifier.weight(1f).padding(horizontal=16.dp)){Text(playlist.title,fontWeight=FontWeight.SemiBold,maxLines=2);Text("${songCount(playlist.count)} · ${if(playlist.cloud)"YouTube account" else "On this phone"}",style=MaterialTheme.typography.bodySmall,color=Muted)}
+            Column(Modifier.weight(1f).padding(horizontal=16.dp)){Text(playlist.title,fontWeight=FontWeight.SemiBold,maxLines=2);Text("${songCount(playlist.count)} · YouTube account",style=MaterialTheme.typography.bodySmall,color=Muted)}
             if(options!=null)options() else Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight,null,tint=Muted)
         }
     }
@@ -171,7 +190,7 @@ fun PlaylistScreen(vm: MuseViewModel,back: ()->Unit,play: (List<Track>,Int,Boole
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.AutoMirrored.Rounded.QueueMusic,null,Modifier.size(48.dp),tint=MaterialTheme.colorScheme.primary)
                     Text(playlist.title,style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold)
-                    Text("${songCount(state.tracks.size)} - ${if(playlist.cloud)"YouTube account" else "On this phone"}",color=Muted)
+                    Text("${songCount(state.tracks.size)} - YouTube account",color=Muted)
                     if(playlist.description.isNotBlank())Text(playlist.description,color=Muted,maxLines=3)
                     Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                         Button(onClick={play(songs,0,false)},enabled=songs.any{it.available}){Icon(Icons.Rounded.PlayArrow,null);Text("Play all")}
@@ -189,7 +208,7 @@ fun PlaylistScreen(vm: MuseViewModel,back: ()->Unit,play: (List<Track>,Int,Boole
                         TextButton(onClick={sortMenu=true},enabled=!editing){Icon(Icons.AutoMirrored.Rounded.Sort,null);Text(sort)}
                         DropdownMenu(sortMenu,{sortMenu=false}){listOf("Custom order","Title","Artist").forEach{label->DropdownMenuItem(text={Text(label)},onClick={sort=label;sortMenu=false})}}
                     }
-                    ActionIcon(Icons.Rounded.Refresh,"Refresh playlist songs",enabled=!busy&&!state.loading){vm.select(playlist.id,playlist.cloud)}
+                    ActionIcon(Icons.Rounded.Refresh,"Refresh playlist songs",enabled=!busy&&!state.loading){vm.select(playlist.id)}
                 }
                 if(state.loading||busy)LinearProgressIndicator(Modifier.fillMaxWidth())
             }
@@ -215,15 +234,32 @@ fun NameDialog(title: String,initial: String,dismiss: ()->Unit,save: (String)->U
 }
 
 @Composable
-fun CreatePlaylistDialog(connected: Boolean,dismiss: ()->Unit,save: (String,Boolean)->Unit) {
-    var name by rememberSaveable{mutableStateOf("")};var cloud by rememberSaveable{mutableStateOf(false)}
-    AlertDialog(onDismissRequest=dismiss,title={Text("New playlist")},text={Column(verticalArrangement=Arrangement.spacedBy(12.dp)){OutlinedTextField(name,{name=it.take(150)},label={Text("Playlist name")},singleLine=true);Text("Save to",style=MaterialTheme.typography.labelLarge);Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(!cloud,{cloud=false},label={Text("This phone")});FilterChip(cloud,{cloud=true},enabled=connected,label={Text("YouTube account")})};if(!connected)Text("Connect YouTube in Settings to sync playlists.",style=MaterialTheme.typography.bodySmall,color=Muted)}},confirmButton={Button(onClick={save(name.trim(),cloud)},enabled=name.isNotBlank()){Text("Create")}},dismissButton={TextButton(onClick=dismiss){Text("Cancel")}})
-}
-
-@Composable
-fun AddToPlaylistDialog(vm: MuseViewModel,track: Track,onDismiss: ()->Unit) {
-    val local by vm.playlists.collectAsStateWithLifecycle();val cloud by vm.cloud.collectAsStateWithLifecycle();val busy by vm.busy.collectAsStateWithLifecycle()
-    var creating by remember{mutableStateOf(false)}
-    AlertDialog(onDismissRequest=onDismiss,title={Text("Add to playlist")},text={LazyColumn(Modifier.heightIn(max=360.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){items(local+cloud,key={"${it.cloud}-${it.id}"}){p->TextButton(onClick={vm.add(p,track);onDismiss()},enabled=!busy){Column(Modifier.fillMaxWidth()){Text(p.title);Text(if(p.cloud)"YouTube account" else "On this phone",style=MaterialTheme.typography.bodySmall,color=Muted)}}};item{TextButton(onClick={creating=true},enabled=!busy){Icon(Icons.Rounded.Add,null);Text("New playlist")}}}},confirmButton={TextButton(onClick=onDismiss){Text("Done")}})
-    if(creating)NameDialog("New playlist","",{creating=false}){name->vm.createAndAdd(name,track);creating=false;onDismiss()}
+fun AddToPlaylistDialog(vm: MuseViewModel, track: Track, onDismiss: () -> Unit) {
+    val account by vm.account.collectAsStateWithLifecycle()
+    val cloud by vm.cloud.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    var creating by remember { mutableStateOf(false) }
+    if (creating && account.connected) {
+        NameDialog("New private YouTube playlist", "", { creating = false }) {
+            vm.createAndAdd(it, track)
+            onDismiss()
+        }
+        return
+    }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Add to playlist") }, text = {
+        if (!account.connected) Text("Connect YouTube in Settings to save playlists.")
+        else LazyColumn(Modifier.heightIn(max = 360.dp)) {
+            item {
+                TextButton(onClick = { creating = true }, enabled = !busy) {
+                    Icon(Icons.Rounded.Add, null)
+                    Text("New YouTube playlist")
+                }
+            }
+            items(cloud, key = { it.id }) { playlist ->
+                TextButton(onClick = { vm.add(playlist, track); onDismiss() }, enabled = !busy) {
+                    Text(playlist.title, Modifier.fillMaxWidth())
+                }
+            }
+        }
+    }, confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } })
 }

@@ -45,7 +45,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MuseApp(vm: MuseViewModel,onConnect: ()->Unit,onDisconnect: ()->Unit,incomingSearch: Int=0,incomingVoice: Int=0) {
+fun MuseApp(vm: MuseViewModel,onConnect: ()->Unit,onDisconnect: ()->Unit,onSwitchAccount: ()->Unit,incomingSearch: Int=0,incomingVoice: Int=0) {
     var screens by rememberSaveable {mutableStateOf(listOf("home"))}
     val route=screens.last()
     var navigationDirection by rememberSaveable { mutableIntStateOf(1) }
@@ -65,6 +65,7 @@ fun MuseApp(vm: MuseViewModel,onConnect: ()->Unit,onDisconnect: ()->Unit,incomin
     val voiceNavigation by vm.music.voiceNavigation.collectAsStateWithLifecycle()
     var handledSearch by rememberSaveable {mutableIntStateOf(0)}
     var consent by rememberSaveable { mutableStateOf(false) }
+    var importAudioOnDownloads by rememberSaveable { mutableStateOf(false) }
     fun go(path: String) {
         if(path==route)return
         val topLevel = listOf("home", "search", "library")
@@ -78,6 +79,11 @@ fun MuseApp(vm: MuseViewModel,onConnect: ()->Unit,onDisconnect: ()->Unit,incomin
         screens=if(path in setOf("home","search","library"))listOf("home")+(if(path=="home")emptyList() else listOf(path)) else screens+path
     }
     fun back(){navigationDirection=-1;if(route=="search")vm.resetSearch();screens=if(screens.size>1)screens.dropLast(1) else listOf("home")}
+    fun requestYoutubeConnection() { consent = true }
+    fun openDownloads(importAudio: Boolean) {
+        importAudioOnDownloads = importAudio
+        go("downloads")
+    }
     BackHandler(screens.size>1){back()}
     fun open(url: String) { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW,url.toUri())) }.onFailure { vm.notify("No app can open this link.") } }
     LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it);vm.clearMessage() } }
@@ -159,18 +165,20 @@ fun MuseApp(vm: MuseViewModel,onConnect: ()->Unit,onDisconnect: ()->Unit,incomin
                 ) { destination ->
                 screenState.SaveableStateProvider(destination) {
                 when {
-                    destination=="home" -> HomeScreen(vm,{go("settings")},{query->if(query.isNotBlank())vm.search(query);go("search")},play,{options=it},{tab->if(tab=="Liked songs")go("liked") else go("library")},voiceSearch)
-                    destination=="search" -> SearchScreen(vm,play,{options=it},{open("https://www.youtube.com/channel/$it")},{go("settings")},onVoice=voiceSearch)
-                    destination=="library" -> LibraryScreen(vm,{go("playlist/${it.id}/${it.cloud}")},{go("liked")},{go("settings")})
+                    destination=="home" -> HomeScreen(vm,{go("settings")},{query->if(query.isNotBlank())vm.search(query);go("search")},play,{options=it},{tab->if(tab=="Liked songs")go("liked") else go("library")},voiceSearch,::requestYoutubeConnection,{go("getting-started")})
+                    destination=="search" -> SearchScreen(vm,play,{options=it},{open("https://www.youtube.com/channel/$it")},{requestYoutubeConnection()},onVoice=voiceSearch)
+                    destination=="library" -> LibraryScreen(vm,{go("playlist/${it.id}/${it.cloud}")},{go("liked")},::requestYoutubeConnection,::openDownloads)
                     destination=="liked" -> LikedSongsScreen(vm,::back,{options=it})
+                    destination=="downloads" -> DownloadsScreen(vm,::back,importAudioOnDownloads){importAudioOnDownloads=false}
+                    destination=="getting-started" -> GettingStartedScreen(::back,::requestYoutubeConnection){openDownloads(true)}
                     destination.startsWith("playlist/") -> {
                         val parts=destination.split('/')
-                        LaunchedEffect(destination) {vm.select(parts.getOrElse(1){""},parts.getOrElse(2){"false"}=="true")}
+                        LaunchedEffect(destination) {vm.select(parts.getOrElse(1){""})}
                         PlaylistScreen(vm,::back,{tracks,index,shuffle->vm.play(tracks,index,shuffle,stopAtEnd=true)},{options=it},{go("search")})
                     }
                     destination=="browser-player" -> ConnectedBrowserPlayerScreen(engine,::back,{options=it},{go("queue")},vm,{adding=it})
                     destination=="queue" -> MusicQueueScreen(engine,::back)
-                    destination=="settings" -> SettingsScreen(vm,::back,{consent=true},onDisconnect,{go("browser")},::open)
+                    destination=="settings" -> SettingsScreen(vm,::back,::requestYoutubeConnection,onDisconnect,{go("browser")},::open,{go("getting-started")},onSwitchAccount)
                     destination=="browser" -> BrowserScreen(::back)
                 }
             }
@@ -187,12 +195,12 @@ fun MuseApp(vm: MuseViewModel,onConnect: ()->Unit,onDisconnect: ()->Unit,incomin
         } else vm.play(listOf(selected))
     } }
     adding?.let { AddToPlaylistDialog(vm,it){adding=null} }
-    if(consent)AlertDialog(onDismissRequest={consent=false},title={Text("Connect YouTube")},text={Text("Connect your Google account to search YouTube and manage your playlists. Your local likes and playlists stay on this phone. YouTube audio is streamed and is never downloaded. Google authorization and YouTube's terms apply.")},confirmButton={Button(onClick={consent=false;onConnect()}){Text("Continue with Google")}},dismissButton={TextButton(onClick={consent=false}){Text("Cancel")}})
+    if(consent)AlertDialog(onDismissRequest={consent=false},title={Text("Connect YouTube")},text={Text("Choose the Google account you want to use. Google will ask you to approve playlist access; VYBE never sees your password. Your playlists stay in that YouTube account, while likes and imported audio stay on this device. YouTube music streams in the player. Offline audio comes from files you import or links shared by the creator.")},confirmButton={Button(onClick={consent=false;onConnect()}){Text("Choose Google account")}},dismissButton={TextButton(onClick={consent=false}){Text("Cancel")}})
 }
 
 
 @Composable
-fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play: (Track)->Unit,more: (Track)->Unit,library: (String)->Unit,voice: ()->Unit={}) {
+fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play: (Track)->Unit,more: (Track)->Unit,library: (String)->Unit,voice: ()->Unit={},connect: ()->Unit=settings,guide: ()->Unit={}) {
     val recent by vm.recentSongs.collectAsStateWithLifecycle()
     val liked by vm.likedSongs.collectAsStateWithLifecycle()
     val account by vm.account.collectAsStateWithLifecycle()
@@ -218,6 +226,7 @@ fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play:
             Row(Modifier.fillMaxWidth().padding(bottom=20.dp),verticalAlignment=Alignment.CenterVertically) {
                 Text("VYBE",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Black)
                 ActionIcon(Icons.Rounded.Mic,"Voice assistant",click=voice)
+                ActionIcon(Icons.Rounded.HelpOutline,"Getting started",click=guide)
                 ActionIcon(Icons.Rounded.Settings,"Settings",click=settings)
             }
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(listOf(Color(0xFF284D3A),Color(0xFF152B25)))).padding(26.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
@@ -233,8 +242,20 @@ fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play:
             }
         }
         if(!account.connected)item {
-            Card(onClick=settings,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant)) {
-                Row(Modifier.padding(18.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Rounded.AccountCircle,null,tint=MaterialTheme.colorScheme.primary);Column(Modifier.weight(1f).padding(horizontal=12.dp)){Text("Bring your library along",fontWeight=FontWeight.SemiBold);Text("Connect YouTube to search and sync playlists",style=MaterialTheme.typography.bodySmall,color=Muted)};Icon(Icons.AutoMirrored.Rounded.ArrowForward,null)}
+            Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant)) {
+                Column(Modifier.fillMaxWidth().padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.AccountCircle,null,tint=MaterialTheme.colorScheme.primary)
+                        Column(Modifier.weight(1f).padding(horizontal=12.dp)) {
+                            Text("Connect your YouTube account",fontWeight=FontWeight.SemiBold)
+                            Text("Choose any Google account on this device to find songs and sync playlists.",style=MaterialTheme.typography.bodySmall,color=Muted)
+                        }
+                    }
+                    Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                        Button(onClick=connect){Text("Choose Google account")}
+                        TextButton(onClick=guide){Text("How it works")}
+                    }
+                }
             }
         }
         if (collections.isNotEmpty()) item(key = "artist-mixes") {
@@ -312,6 +333,13 @@ fun CollectionTile(title: String,subtitle: String,icon: androidx.compose.ui.grap
 fun SongActions(vm: MuseViewModel,track: Track,dismiss: ()->Unit,playlist: ()->Unit,play: (Track)->Unit) {
     val liked by vm.favourites.collectAsStateWithLifecycle()
     val context=LocalContext.current
+    var exporting by remember { mutableStateOf(false) }
+    val downloads = rememberDownloads()
+    val saved = downloads.firstOrNull { it.video == track.id }
+    if (exporting) {
+        Mp3Dialog(vm, track, dismiss = dismiss)
+        return
+    }
     ModalBottomSheet(onDismissRequest=dismiss) {
         LazyColumn(Modifier.padding(horizontal=20.dp).padding(bottom=28.dp)) { item {
             TrackRow(track,{play(track);dismiss()})
@@ -320,6 +348,11 @@ fun SongActions(vm: MuseViewModel,track: Track,dismiss: ()->Unit,playlist: ()->U
             ActionRow(Icons.AutoMirrored.Rounded.QueueMusic,"Add to queue"){vm.music.enqueue(track);dismiss()}
             ActionRow(if(track.id in liked)Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,if(track.id in liked)"Remove from liked songs" else "Like song"){vm.like(track);dismiss()}
             ActionRow(Icons.AutoMirrored.Rounded.PlaylistAdd,"Add to playlist",playlist)
+            if (saved == null) ActionRow(Icons.Rounded.Download, "Download creator audio") { exporting = true }
+            else ActionRow(Icons.Rounded.DownloadDone, "Play downloaded song") {
+                vm.music.playDownloads(listOf(saved), 0)
+                dismiss()
+            }
             ActionRow(Icons.AutoMirrored.Rounded.OpenInNew, "Open in YouTube Music") {
                 val uri = "https://music.youtube.com/watch?v=${track.id}".toUri()
                 try {

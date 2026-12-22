@@ -29,8 +29,8 @@ fun PlaylistOverflow(vm: MuseViewModel,playlist: MusicPlaylist,edit: ()->Unit,de
             if(editSongs!=null)DropdownMenuItem(text={Text("Edit songs and order")},onClick={choose(editSongs)},enabled=!busy)
             if(addSongs!=null)DropdownMenuItem(text={Text("Add songs")},onClick={choose(addSongs)},enabled=!busy)
             DropdownMenuItem(text={Text("Add playlist to queue")},onClick={choose{vm.queuePlaylist(playlist)}},enabled=!busy)
-            DropdownMenuItem(text={Text("Save a copy on this phone")},onClick={choose{vm.duplicate(playlist)}},enabled=!busy)
-            DropdownMenuItem(text={Text(if(playlist.cloud)"Share playlist" else "Share song list")},onClick={choose{vm.sharePlaylist(playlist){text->runCatching{context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text),"Share playlist"))}.onFailure{vm.notify("No app can share this playlist.")}}}},enabled=!busy)
+            DropdownMenuItem(text={Text("Make a private YouTube copy")},onClick={choose{vm.duplicate(playlist)}},enabled=!busy)
+            DropdownMenuItem(text={Text("Share playlist")},onClick={choose{vm.sharePlaylist(playlist){text->runCatching{context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text),"Share playlist"))}.onFailure{vm.notify("No app can share this playlist.")}}}},enabled=!busy)
             HorizontalDivider()
             DropdownMenuItem(text={Text("Delete playlist",color=MaterialTheme.colorScheme.error)},onClick={choose(delete)},enabled=!busy)
         }
@@ -57,7 +57,7 @@ fun DeletePlaylistDialog(vm: MuseViewModel,playlist: MusicPlaylist,dismiss: ()->
     val busy by vm.busy.collectAsStateWithLifecycle()
     var error by remember{mutableStateOf<String?>(null)}
     AlertDialog(onDismissRequest={if(!busy)dismiss()},title={Text("Delete this playlist?")},text={Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        Text(if(playlist.cloud)"Delete ${playlist.title} from your YouTube account? This cannot be undone." else "Delete ${playlist.title} from this phone? Liked songs and the playing queue stay saved.")
+        Text("Delete ${playlist.title} from your YouTube account? This cannot be undone.")
         error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
         if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
     }},confirmButton={TextButton(onClick={error=null;vm.delete(playlist,{dismiss();deleted()},{error=it})},enabled=!busy){Text("Delete",color=MaterialTheme.colorScheme.error)}},dismissButton={TextButton(onClick=dismiss,enabled=!busy){Text("Cancel")}})

@@ -71,7 +71,7 @@ fun AlbumBrowser(vm: MuseViewModel, term: String, dismiss: () -> Unit) {
                         TextButton(enabled = !busy, onClick = {
                             selected?.let { vm.saveAlbum(it, songs) }
                             dismiss()
-                        }) { Text("Save as playlist") }
+                        }) { Text("Save to YouTube") }
                         Row {
                             Button(onClick = { vm.play(songs, stopAtEnd = true); dismiss() }) { Text("Play in order") }
                             TextButton(onClick = { vm.music.enqueueAll(songs); dismiss() }) { Text("Add to queue") }

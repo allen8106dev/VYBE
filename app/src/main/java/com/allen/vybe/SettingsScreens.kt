@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
-fun SettingsScreen(vm: MuseViewModel,back: ()->Unit,connect: ()->Unit,disconnect: ()->Unit,browser: ()->Unit,open: (String)->Unit) {
+fun SettingsScreen(vm: MuseViewModel,back: ()->Unit,connect: ()->Unit,disconnect: ()->Unit,browser: ()->Unit,open: (String)->Unit,guide: ()->Unit={},switchAccount: ()->Unit={}) {
     val account by vm.account.collectAsStateWithLifecycle()
     val sleepUntil by remember {
         BrowserPlaybackService.state.map { it.sleepUntil }.distinctUntilChanged()
@@ -32,9 +32,11 @@ fun SettingsScreen(vm: MuseViewModel,back: ()->Unit,connect: ()->Unit,disconnect
     val autoplay by vm.music.autoplay.collectAsStateWithLifecycle()
     var clear by rememberSaveable{mutableStateOf(false)}
     var signOut by rememberSaveable{mutableStateOf(false)}
+    var switch by rememberSaveable{mutableStateOf(false)}
     var timer by rememberSaveable{mutableStateOf(false)}
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         item{PageTitle("Settings","Make yourself at home.",back)}
+        item{TextButton(onClick=guide){Icon(Icons.Rounded.HelpOutline,null);Text("Getting started",Modifier.padding(start=8.dp))}}
         item {
             Card(shape=RoundedCornerShape(26.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)) {
                 Column(Modifier.fillMaxWidth().padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -43,7 +45,11 @@ fun SettingsScreen(vm: MuseViewModel,back: ()->Unit,connect: ()->Unit,disconnect
                     Text(if(account.connected)"Search YouTube and keep your playlists together." else "Connect YouTube to find songs and bring your playlists along.",color=Muted)
                     if(account.loading)LinearProgressIndicator(Modifier.fillMaxWidth())
                     account.error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
-                    if(account.connected)OutlinedButton(onClick={signOut=true}){Text("Disconnect account")}
+                    if(account.connected) {
+                        Button(onClick={switch=true},enabled=!account.loading){Text("Switch Google account")}
+                        OutlinedButton(onClick={signOut=true}){Text("Disconnect account")}
+                        Text("Your playlists stay with their YouTube account. Likes and audio files stay on this device.",style=MaterialTheme.typography.bodySmall,color=Muted)
+                    }
                     else Button(onClick=connect,enabled=!account.loading){Text("Connect YouTube")}
                 }
             }
@@ -68,7 +74,7 @@ fun SettingsScreen(vm: MuseViewModel,back: ()->Unit,connect: ()->Unit,disconnect
             ActionRow(Icons.Rounded.History,"Clear listening and search history"){clear=true}
             HorizontalDivider(Modifier.padding(horizontal=20.dp))
             ActionRow(Icons.Rounded.ManageAccounts,"Manage Google access"){open("https://myaccount.google.com/permissions")}
-            Text("Likes and local playlists stay on this phone. Audio is streamed; no songs are downloaded. Google access tokens stay in memory.",Modifier.padding(20.dp),style=MaterialTheme.typography.bodySmall,color=Muted)
+            Text("Playlists live on YouTube. Likes and history stay on this phone. Google access tokens stay in memory.",Modifier.padding(20.dp),style=MaterialTheme.typography.bodySmall,color=Muted)
         }}
         item{SectionTitle("About VYBE")}
         item{SettingsGroup {
@@ -79,8 +85,37 @@ fun SettingsScreen(vm: MuseViewModel,back: ()->Unit,connect: ()->Unit,disconnect
         item{Spacer(Modifier.height(12.dp))}
     }
     if(timer)SleepTimerDialog(sleepUntil,{timer=false}){minutes->engine?.sleep(minutes);if(engine==null)vm.notify("Start a song before setting a sleep timer.");timer=false}
-    if(signOut)AlertDialog(onDismissRequest={signOut=false},title={Text("Disconnect YouTube?")},text={Text("Your local likes and playlists stay on this phone. You can reconnect any time.")},confirmButton={TextButton(onClick={disconnect();signOut=false}){Text("Disconnect")}},dismissButton={TextButton(onClick={signOut=false}){Text("Cancel")}})
+    if(switch)AlertDialog(onDismissRequest={switch=false},title={Text("Switch Google account?")},text={Text("VYBE will disconnect this YouTube account and open Google’s account chooser. Your playlists stay in YouTube; likes and audio files stay on this device.")},confirmButton={Button(onClick={switch=false;switchAccount()}){Text("Choose another account")}},dismissButton={TextButton(onClick={switch=false}){Text("Cancel")}})
+    if(signOut)AlertDialog(onDismissRequest={signOut=false},title={Text("Disconnect YouTube?")},text={Text("Your playlists stay on YouTube. Likes stay on this phone. You can reconnect any time.")},confirmButton={TextButton(onClick={disconnect();signOut=false}){Text("Disconnect")}},dismissButton={TextButton(onClick={signOut=false}){Text("Cancel")}})
     if(clear)AlertDialog(onDismissRequest={clear=false},title={Text("Clear your history?")},text={Text("This removes listening history and recent searches from this phone. Likes and playlists stay saved.")},confirmButton={TextButton(onClick={vm.clearHistory();clear=false}){Text("Clear history")}},dismissButton={TextButton(onClick={clear=false}){Text("Cancel")}})
+}
+
+@Composable
+fun GettingStartedScreen(back: () -> Unit, connect: () -> Unit, importAudio: () -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        item { PageTitle("Getting started", "A few quick steps to make VYBE yours.", back) }
+        item {
+            Card(shape=RoundedCornerShape(26.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)) {
+                Column(Modifier.fillMaxWidth().padding(22.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                    Text("1. Connect YouTube",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                    Text("Tap below, choose the Google account you want, then allow VYBE to manage your YouTube playlists. Each person connects their own account.",color=Muted)
+                    Button(onClick=connect){Text("Choose Google account")}
+                }
+            }
+        }
+        item { SettingsGroup { Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Text("2. Find music",fontWeight=FontWeight.Bold)
+            Text("Search for a song, artist, or album. Open a song menu to like it, add it to a playlist, or queue it.",color=Muted)
+            HorizontalDivider(Modifier.padding(vertical=6.dp))
+            Text("3. Keep your library",fontWeight=FontWeight.Bold)
+            Text("Playlists are saved to the connected YouTube account. Likes and imported audio stay on this device.",color=Muted)
+            HorizontalDivider(Modifier.padding(vertical=6.dp))
+            Text("4. Import audio",fontWeight=FontWeight.Bold)
+            Text("Use Your library + → Import audio to choose an audio file already on your device. Imported tracks play offline.",color=Muted)
+            OutlinedButton(onClick=importAudio){Icon(Icons.Rounded.FileOpen,null);Text("Import audio",Modifier.padding(start=8.dp))}
+        } } }
+        item { Text("If Google says VYBE is still in testing or unavailable, the app publisher needs to finish Google OAuth setup before broader sign-in works.",style=MaterialTheme.typography.bodySmall,color=Muted) }
+    }
 }
 
 @Composable

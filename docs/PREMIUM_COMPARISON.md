@@ -7,7 +7,7 @@ Android listener feature review, 20 December 2026. This covers public product fe
 ## What to try in this build
 
 1. Like or play two different songs by one artist. Home shows an artist mix with artwork. Tap the artwork to play it. Channel names ending in VEVO or “- Topic” are grouped with the artist where possible. A label channel can still combine unrelated artists.
-2. From Search, enter an artist and release title, then tap **Find album playlists**. Or choose **Find albums** under an artist mix. Check the publisher before playing. Results include fan uploads. Play in order, queue the songs or save a local playlist. The preview reads the first 50 entries, skips unavailable items and removes duplicate video IDs. Saving stores references. Audio still needs internet.
+2. From Search, enter an artist and release title, then tap **Find album playlists**. Or choose **Find albums** under an artist mix. Check the publisher before playing. Results include fan uploads. Play in order, queue the songs or save a private YouTube playlist. The preview reads the first 50 entries, skips unavailable items and removes duplicate video IDs. Saving stores references. Audio still needs internet.
 3. Refresh Home recommendations to rotate among up to six artists ranked by recent and liked songs. The first request can be dominated by one artist. Other artists enter as their previous discovery results become available. The ranking spreads artists across the first few positions and excludes known songs from Home suggestions.
 4. In a song menu choose **Open in YouTube Music**. If the official app offers Download for that item and account, use it there. Offline copies stay in that app.
 
@@ -15,7 +15,7 @@ Android listener feature review, 20 December 2026. This covers public product fe
 
 | Listening task | Spotify | YouTube Music | VYBE gap and practical implementation |
 |---|---|---|---|
-| Offline library | Download albums and playlists on supported plans | Manual and smart downloads | No offline catalog. Start with Android's file picker, persisted file access and a Media3 local player. Add downloads only for media with explicit offline rights. |
+| Offline library | Download albums and playlists on supported plans | Manual and smart downloads | Imports local audio and surfaces creator-provided download links. YouTube videos are not extracted; VYBE cannot offer a universal offline YouTube catalog. |
 | Automatic downloads | Offline listening and cached selections | Smart downloads refresh music | For licensed sources, add Wi-Fi and charging constraints, storage ceiling, expiry checks, pinned items and removal. |
 | Ad-free playback | Paid music entitlement | Paid music entitlement | Browser playback has no guarantee. Use an entitled provider or directly licensed catalog. Google API authorization alone grants neither benefit. |
 | Background listening | Native playback | Background and audio-only modes | VYBE has a retained browser and session controls. Verify process recovery, focus, calls, Bluetooth and screen-off on target phones. Review provider restrictions before distribution. |
@@ -29,7 +29,7 @@ Android listener feature review, 20 December 2026. This covers public product fe
 | Editorial and AI discovery | Curated playlists, DJ and prompt-based tools on eligible plans | Curated shelves and conversational discovery where available | Start with structured mood, tempo and decade filters. Add curated sources with permission. Require explicit opt-in before sending history to an external model. |
 | Charts and releases | Regional charts and release notifications | Charts, trending and new videos | Current fallback uses popular music videos. Add region selection, dated snapshots and opt-in release alerts. |
 | Library organization | Saved albums, pins, folders and local files | Library, uploads and device files | Add album bookmarks with edition IDs, pins, folder membership, file import and duplicate resolution. Cloud uploads need private storage and quotas. |
-| Playlist editing | Collaboration, custom covers and recommendations | Collaborative playlists and sharing | Local and YouTube CRUD already exist. Add artwork customization and suggestion previews. Shared editing requires identities, permissions and conflict handling. |
+| Playlist editing | Collaboration, custom covers and recommendations | Collaborative playlists and sharing | YouTube CRUD exists. Add artwork customization and suggestion previews. Shared editing requires identities, permissions and conflict handling. |
 | Migration and sync | Account library and device continuity | Google account library and history | Local likes, history and queue are device-specific. Import user-exported lists with match review, then add opt-in sync, export, deletion and account separation. |
 | Social listening | Jam, Blend, profiles and friend activity | Shared playlists and social discovery | Sharing links works. A group queue needs invitations, moderation, a host clock and independent playback rights for each listener. |
 | Other devices | Connect, cars, speakers, desktop, TV and watches | Cast, Android Auto, TV and Wear OS | Phone media controls cover basic transport. Build a browsable MediaLibraryService for supported sources, then test Auto and watch clients. Cast requires compatible media URLs and rights. |

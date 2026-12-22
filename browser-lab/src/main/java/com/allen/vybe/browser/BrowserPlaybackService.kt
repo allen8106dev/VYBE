@@ -43,6 +43,7 @@ class BrowserPlaybackService : MediaBrowserService() {
     }
     private val filter = LabFilter()
     private val browserFilter = LabFilter()
+    @Volatile private var offline: OfflineMedia? = null
     private var filtersReady = false
     private var pendingNavigation = false
     private val blocked = AtomicInteger()
@@ -249,7 +250,7 @@ class BrowserPlaybackService : MediaBrowserService() {
                 if(!dead) {
                     filtersReady = loaded && filter.status == "Rust JNI ready"
                     if(filtersReady && pendingNavigation) navigate()
-                    else if(!filtersReady) { observed = "Filtering unavailable; browser navigation withheld"; publish() }
+                    else if(!filtersReady && offline == null) { observed = "Filtering unavailable; browser navigation withheld"; publish() }
                 }
             }
         }
@@ -291,6 +292,7 @@ class BrowserPlaybackService : MediaBrowserService() {
             }
             override fun onPageFinished(view: WebView, url: String) {
                 worker.execute { CookieManager.getInstance().flush() }
+                if (url == offline?.page) return
                 if (url == FIXTURE) view.evaluateJavascript(filter.scriptlet(FIXTURE), null)
                 else {
                     val stamp = generation
@@ -305,6 +307,19 @@ class BrowserPlaybackService : MediaBrowserService() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 val url = request.url.toString()
                 if (!allowed(request.url)) return response("text/plain", "Blocked scheme")
+                if (request.url.host == "offline.invalid") {
+                    val source = offline
+                    if (source != null && url == source.page && request.isForMainFrame)
+                        return response("text/html", source.html)
+                    if (source != null && url == source.audio && !request.isForMainFrame) {
+                        return try { source.open(contentResolver, request.requestHeaders) }
+                        catch (_: Exception) {
+                            handler.post { if (offline === source) reportError("Download missing. Save this song again.") }
+                            response("text/plain", "", 404)
+                        }
+                    }
+                    return response("text/plain", "", 404)
+                }
                 // Original fixture rules. Community lists filter ordinary browser subresources. No official IFrame API player is loaded.
                 if (request.url.host == "tracker.muse.invalid" && filter.blocks(url, "https://muse.invalid/lab", "image")) {
                     blocked.incrementAndGet(); return response("text/plain", "", 403)
@@ -378,7 +393,7 @@ class BrowserPlaybackService : MediaBrowserService() {
     }
     fun detach(parent: FrameLayout) { if(web.parent === parent) { parent.removeView(web); wrapper.baseContext = this } }
     fun load(items: List<String>, selected: Int, names: List<String> = emptyList(), creators: List<String> = emptyList(), creatorImages: List<String> = emptyList(), stopAtEnd: Boolean = true) {
-        val valid = items.filter { it == "fixture" || it.matches(Regex("[A-Za-z0-9_-]{11}")) }.take(100)
+        val valid = items.filter { it.isOfflineSong() || it == "fixture" || it.matches(Regex("[A-Za-z0-9_-]{11}")) }.take(100)
         if (valid.isEmpty()) { observed = "Invalid video queue"; publish(); return }
         queueVersion++;suggestedSongs=emptyList();autoplaySuppressed=false;continuousQueue=!stopAtEnd;pendingNext=false
         session.isActive = true; startForeground(440, notification())
@@ -388,7 +403,7 @@ class BrowserPlaybackService : MediaBrowserService() {
     private fun navigate(autoplay: Boolean = true) {
         if (dead || queue.isEmpty()) return
         pendingNext=false
-        if (!filtersReady) { pendingNavigation = true; observed = "Preparing enforced browser filters"; publish(); return }
+        if (!filtersReady && !queue[index].isOfflineSong()) { pendingNavigation = true; observed = "Preparing enforced browser filters"; publish(); return }
         pendingNavigation = false
         browserNeedsReload = false; restorePosition = null; wantsPlayback = autoplay; observationTimeouts = 0
         handledEnd=false;prepared=false;playbackError=null
@@ -398,7 +413,8 @@ class BrowserPlaybackService : MediaBrowserService() {
         pageTitle = ""; duration = 0; artistImage = artistImages.getOrNull(index).orEmpty(); unmuteOnStart = true
         observed = "Loading"; publish()
         val id = queue[index]
-        web.loadUrl(if (id == "fixture") FIXTURE else "https://m.youtube.com/watch?v=$id&autoplay=${if(autoplay) 1 else 0}")
+        offline = if (id.isOfflineSong()) OfflineMedia(id.substringAfter(":").toLong(), autoplay) else null
+        web.loadUrl(offline?.page ?: if (id == "fixture") FIXTURE else "https://m.youtube.com/watch?v=$id&autoplay=${if(autoplay) 1 else 0}")
     }
     fun command(command: String) {
         if (dead) return
@@ -406,6 +422,7 @@ class BrowserPlaybackService : MediaBrowserService() {
             "stop" -> {
                 queueVersion++;suggestedSongs=emptyList();autoplaySuppressed=false;continuousQueue=false;pendingNext=false
                 wantsPlayback = false; restorePosition = null; browserNeedsReload = false
+                offline = null
                 script("m.pause();"); web.stopLoading(); musicQueue.clear(); playing = false; pending = ""; pendingNavigation = false
                 handler.removeCallbacks(sleepAction);sleepUntil=0
                 unmuteOnStart = false; generation++; evaluationId++; evaluating = false; observedAt = 0; lastPosition = 0; duration = 0

@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.22)
+project(vybe_audio C)
+find_package(lame REQUIRED CONFIG)
+add_library(vybe_audio SHARED encoder.c)
+target_link_libraries(vybe_audio PRIVATE $<IF:$<STREQUAL:${ANDROID_ABI},x86>,lame::libmp3lame.so,lame::libmp3lame.a> m)
+target_link_options(vybe_audio PRIVATE "-Wl,-z,max-page-size=16384")

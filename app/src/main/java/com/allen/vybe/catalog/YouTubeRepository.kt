@@ -86,6 +86,16 @@ class YouTubeRepository(renew: suspend (String) -> String? = { null }) : MusicCa
         }
         SearchPage(withChannelImages(tracks), channels, json.optString("nextPageToken").ifBlank { null })
     }
+    suspend fun creatorDownloads(videoId: String): List<String> = withContext(Dispatchers.Default) {
+        val video = request("videos", mapOf("part" to "snippet", "id" to videoId))
+            .optJSONArray("items")?.optJSONObject(0)
+        val description = video?.optJSONObject("snippet")?.optString("description").orEmpty()
+        Regex("""https://[^\s<>"']+""").findAll(description).map { it.value.trimEnd('.', ',', ')') }
+            .filter { link ->
+                runCatching { com.allen.vybe.mediaLink(link) }.isSuccess
+            }.distinct().take(8).toList()
+    }
+
     suspend fun albumPlaylists(term: String) = withContext(Dispatchers.Default) {
         val json = request("search", mapOf("part" to "snippet", "type" to "playlist",
             "q" to "${term.take(180)} album", "maxResults" to "12"))
@@ -146,9 +156,9 @@ class YouTubeRepository(renew: suspend (String) -> String? = { null }) : MusicCa
         } while (page != null)
         return results
     }
-    override suspend fun playlists() = withContext(Dispatchers.Default) { all("playlists", mapOf("part" to "snippet,contentDetails", "mine" to "true")).map {
+    override suspend fun playlists() = withContext(Dispatchers.Default) { all("playlists", mapOf("part" to "snippet,contentDetails,status", "mine" to "true")).map {
         val s = it.getJSONObject("snippet")
-        MusicPlaylist(it.getString("id"), clean(s.getString("title")), s.optString("description"), it.optJSONObject("contentDetails")?.optInt("itemCount") ?: 0, true)
+        MusicPlaylist(it.getString("id"), s.getString("title"), s.optString("description"), it.optJSONObject("contentDetails")?.optInt("itemCount") ?: 0, true, it.optJSONObject("status")?.optString("privacyStatus") == "private")
     } }
     override suspend fun contents(id: String) = withContext(Dispatchers.Default) { withChannelImages(all("playlistItems", mapOf("part" to "snippet,contentDetails,status", "playlistId" to id)).map(::playlistTrack)) }
     private fun playlistTrack(it: JSONObject): Track {
@@ -157,8 +167,9 @@ class YouTubeRepository(renew: suspend (String) -> String? = { null }) : MusicCa
         return Track(video, title, clean(s.optString("videoOwnerChannelTitle", s.optString("channelTitle"))), Source.YOUTUBE,
             artworkUri = thumbnail(s), itemId = it.getString("id"), available = video.isNotBlank() && title !in setOf("Deleted video", "Private video"), channelId = s.optString("videoOwnerChannelId"))
     }
-    override suspend fun create(title: String): String = request("playlists", mapOf("part" to "snippet,status"), "POST",
-        JSONObject().put("snippet", JSONObject().put("title", validName(title))).put("status", JSONObject().put("privacyStatus", "private"))).getString("id")
+    override suspend fun create(title: String) = createPrivate(title, "")
+    suspend fun createPrivate(title: String, description: String): String = request("playlists", mapOf("part" to "snippet,status"), "POST",
+        JSONObject().put("snippet", JSONObject().put("title", validName(title)).put("description", description)).put("status", JSONObject().put("privacyStatus", "private"))).getString("id")
     override suspend fun rename(id: String, title: String, description: String) {
         request("playlists", mapOf("part" to "snippet"), "PUT", JSONObject().put("id", id).put("snippet", JSONObject().put("title", validName(title)).put("description", description)))
     }
@@ -167,7 +178,16 @@ class YouTubeRepository(renew: suspend (String) -> String? = { null }) : MusicCa
         require(track.id.matches(Regex("[A-Za-z0-9_-]{11}"))) { "This song is unavailable." }
         // Refresh first: duplicate canonical video IDs are deliberately rejected by Muse.
         require(contents(id).none { it.id == track.id }) { "This video is already in the playlist." }
-        request("playlistItems", mapOf("part" to "snippet"), "POST", JSONObject().put("snippet", JSONObject().put("playlistId", id).put("resourceId", resource(track.id))))
+        appendVideo(id, track.id)
+    }
+    suspend fun videoIds(id: String) = withContext(Dispatchers.Default) {
+        all("playlistItems", mapOf("part" to "contentDetails", "playlistId" to id))
+            .map { it.getJSONObject("contentDetails").getString("videoId") }
+    }
+    suspend fun appendVideo(id: String, videoId: String) {
+        require(videoId.matches(Regex("[A-Za-z0-9_-]{11}"))) { "Invalid video ID." }
+        request("playlistItems", mapOf("part" to "snippet"), "POST", JSONObject().put("snippet",
+            JSONObject().put("playlistId", id).put("resourceId", resource(videoId))))
     }
     override suspend fun remove(id: String, track: Track) {
         request("playlistItems", mapOf("id" to requireNotNull(track.itemId) { "Refresh the playlist before removing this item." }), "DELETE")

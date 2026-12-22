@@ -4,9 +4,15 @@ An Android YouTube music player with playlists, a queue, voice controls and an o
 
 ## Try it
 
-Open this directory in Android Studio, sync, and run `app` on an authorized device. Search and playback use YouTube. Connect a Google account to search and manage YouTube playlists. You can also create local playlists, like tracks, edit playlist details and contents, make a local copy, share a playlist, and queue or shuffle a playlist. Likes and local playlists are stored on the device.
+Open this directory in Android Studio, sync, and run `app` on an authorized device. Search and playback use YouTube. Connect a Google account to search and manage YouTube playlists. New playlists, copies and album saves are private YouTube playlists. Likes and listening history are kept on the phone.
 
-YouTube cloud operations require [Google Cloud setup](docs/GOOGLE_SETUP.md). YouTube plays in the app's retained browser player. VYBE does not download YouTube audio. See [device playback findings](docs/PLAYBACK_FEASIBILITY.md) for platform limitations and measured results.
+On connection, older local playlists migrate automatically. VYBE checks the private playlist's title, description, video IDs and order before deleting the original playlist and its entries. A partial transfer resumes from the verified prefix on refresh. If interrupted, use Library > Refresh YouTube playlists with the same account. Leave the temporary VYBE transfer description in place until verification is complete. Existing likes, history and shared song metadata are retained. A quota limit or unavailable video can leave a transfer pending.
+
+Use Your library + to create a private YouTube playlist or import audio. Downloads is a playlist-style on-device library; imported files are converted to MP3 and saved under Music/VYBE through MediaStore. A song menu can open a download link that the creator included in the video's description. Folder or web links open in the browser; download the creator's file there and import it into VYBE. YouTube videos are not converted or extracted into audio. Direct creator media imports are limited to 256 MB. Downloaded files play locally from playlists and queues when linked to a song. This uses Android MediaCodec and LAME 3.100, with NDK 27.0.12077973 and CMake 3.22.1 required to build.
+
+For the first-run account flow and distribution setup, see [Getting started](docs/GETTING_STARTED.md) and [Google OAuth setup](docs/GOOGLE_SETUP.md).
+
+YouTube cloud operations require [Google Cloud setup](docs/GOOGLE_SETUP.md). YouTube plays in the app's retained browser player. MP3 conversion is a separate third-party service. Review YouTube API restrictions before distribution. See [device playback findings](docs/PLAYBACK_FEASIBILITY.md) for platform limitations and measured results.
 
 Settings ? Browser lab opens an independent WebView fixture with an original host-block rule and request diagnostics. The added media proof uses the pinned Rust engine through a Java/JNI boundary, a controlled HTML-audio fixture, and a separate platform MediaSession. The media research engine now enforces bundled EasyList/EasyPrivacy subresource rules, with a native player, browser mini-player and local timed-lyrics import. Exact Brave equivalence and YouTube video-ad blocking are not established. The older generic diagnostics fixture retains its original host rule.
 

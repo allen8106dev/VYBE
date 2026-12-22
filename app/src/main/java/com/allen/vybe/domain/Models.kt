@@ -10,7 +10,7 @@ data class Track(
     val palette: Int = 0, val itemId: String? = null,
     val available: Boolean = true, val channelId: String? = null, val artistArtworkUri: String? = null
 )
-data class MusicPlaylist(val id: String, val title: String, val description: String = "", val count: Int = 0, val cloud: Boolean = false)
+data class MusicPlaylist(val id: String, val title: String, val description: String = "", val count: Int = 0, val cloud: Boolean = false, val isPrivate: Boolean = false)
 data class SearchPage(val tracks: List<Track>, val channels: List<Channel> = emptyList(), val next: String? = null)
 data class Channel(val id: String, val title: String)
 interface MusicCatalogProvider { suspend fun search(query: String, page: String? = null): SearchPage }

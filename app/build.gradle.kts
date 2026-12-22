@@ -5,12 +5,20 @@ plugins {
 }
 
 android {
+    ndkVersion = "27.0.12077973"
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
     namespace = "com.allen.vybe"
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
 
     defaultConfig {
+        externalNativeBuild.cmake.arguments += "-DANDROID_STL=c++_shared"
         applicationId = "com.allen.vybe"
         minSdk = 29
         targetSdk = 37
@@ -40,6 +48,7 @@ android {
     }
     buildFeatures {
         compose = true
+        prefab = true
     }
     testBuildType = providers.gradleProperty("testBuildType").orElse("debug").get()
     sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
@@ -49,6 +58,7 @@ android {
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
 dependencies {
+    implementation("com.fpliu.ndk.pkg.prefab.android.21:lame:3.100")
     implementation("com.alphacephei:vosk-android:0.3.75@aar")
     implementation("net.java.dev.jna:jna:5.18.1@aar")
     implementation(project(":browser-lab"))

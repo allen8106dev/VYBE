@@ -20,7 +20,7 @@ class MusicQueue {
     val canNext get() = songs.isNotEmpty() && (index < songs.lastIndex || repeat == 1)
     fun replace(items: List<QueueSong>, selected: Int) {
         val wanted=items.getOrNull(selected)?.id
-        original=items.filter { it.id == "fixture" || it.id.matches(Regex("[A-Za-z0-9_-]{11}")) }.distinctBy { it.id }.take(100)
+        original=items.filter { it.id.isOfflineSong() || it.id == "fixture" || it.id.matches(Regex("[A-Za-z0-9_-]{11}")) }.distinctBy { it.id }.take(100)
         songs=original;index=songs.indexOfFirst { it.id==wanted }.coerceAtLeast(0)
         if(shuffle) shuffleUpcoming()
     }
@@ -76,3 +76,5 @@ class MusicQueue {
     }
     fun clear() { songs=emptyList();original=emptyList();index=0 }
 }
+
+fun String.isOfflineSong() = startsWith("offline:") && (substringAfter(":").toLongOrNull() ?: 0L) > 0L

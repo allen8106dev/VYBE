@@ -112,7 +112,7 @@ fun BrowserPlayerScreen(engine: BrowserPlaybackService?, player: BrowserPlayerSt
             lines = emptyList(); plainLyrics = ""; lyricError = null
             val local = withContext(Dispatchers.IO) { runCatching { lyricsFile(player.videoId).takeIf { it.exists() }?.readText()?.let(LrcLyrics::parse).orEmpty() }.getOrDefault(emptyList()) }
             if(local.isNotEmpty()) { lines = local; lyricSource = "Saved lyrics" }
-            else if(player.videoId != "fixture" && player.duration > 0) {
+            else if(!player.videoId.startsWith("offline:") && player.videoId != "fixture" && player.duration > 0) {
                 lyricSource = "Looking up lyrics..."; delay(1500)
                 try {
                     val result = AutomaticLyrics.find(player.title, player.artist, player.duration)
@@ -278,15 +278,15 @@ fun ConnectedBrowserPlayerScreen(engine: BrowserPlaybackService?, onBack: () -> 
     val player by BrowserPlaybackService.presentation.collectAsStateWithLifecycle(initialValue = BrowserPlaybackService.latest.presentation())
     val reducedMotion = vm?.reducedMotion?.collectAsStateWithLifecycle()?.value ?: false
     val likes=vm?.favourites?.collectAsStateWithLifecycle()?.value.orEmpty()
-    val song=player.songs.getOrNull(player.index)?.track()
-    BrowserPlayerScreen(engine,player,onBack,onMore,openQueue,player.videoId in likes,if(vm!=null&&song!=null)({vm.like(song)})else null,if(addToPlaylist!=null&&song!=null)({addToPlaylist(song)})else null,liveProgress=true,reducedMotion=reducedMotion)
+    val song=player.songs.getOrNull(player.index)?.takeUnless { it.id.startsWith("offline:") }?.track()
+    BrowserPlayerScreen(engine,player,onBack,if (song == null) null else onMore,openQueue,player.videoId in likes,if(vm!=null&&song!=null)({vm.like(song)})else null,if(addToPlaylist!=null&&song!=null)({addToPlaylist(song)})else null,liveProgress=true,reducedMotion=reducedMotion)
 }
 
 @Composable
 fun ConnectedBrowserMiniPlayer(open: () -> Unit, control: (String) -> Unit,vm: MuseViewModel?=null) {
     val player by BrowserPlaybackService.presentation.collectAsStateWithLifecycle(initialValue = BrowserPlaybackService.latest.presentation())
     val likes=vm?.favourites?.collectAsStateWithLifecycle()?.value.orEmpty()
-    val song=player.songs.getOrNull(player.index)?.track()
+    val song=player.songs.getOrNull(player.index)?.takeUnless { it.id.startsWith("offline:") }?.track()
     BrowserMiniPlayer(player,open,control,player.videoId in likes,if(vm!=null&&song!=null)({vm.like(song)})else null,liveProgress=true)
 }
 

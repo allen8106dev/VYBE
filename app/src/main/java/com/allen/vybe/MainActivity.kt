@@ -18,6 +18,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import com.allen.vybe.ui.theme.VYBETheme
 import com.google.android.gms.auth.api.identity.*
+import com.google.android.gms.common.api.Scope
 
 class MainActivity : ComponentActivity() {
     private var incomingSearch by mutableStateOf(0)
@@ -37,7 +38,7 @@ class MainActivity : ComponentActivity() {
         incomingSearch=savedInstanceState?.getInt("incomingSearch")?:0
         incomingVoice=savedInstanceState?.getInt("incomingVoice")?:0
         if(savedInstanceState==null)handleIntent(intent)
-        setContent { VYBETheme { MuseApp(model, onConnect = model::authorize, onDisconnect = ::disconnect, incomingSearch = incomingSearch, incomingVoice = incomingVoice) } }
+        setContent { VYBETheme { MuseApp(model, onConnect = model::authorize, onDisconnect = ::disconnect, onSwitchAccount = ::switchAccount, incomingSearch = incomingSearch, incomingVoice = incomingVoice) } }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 model.restoreOnStart()
@@ -69,9 +70,22 @@ class MainActivity : ComponentActivity() {
     }
     companion object {const val ACTION_VOICE_SEARCH="com.allen.vybe.action.VOICE_SEARCH"}
     private fun disconnect() {
-        model.disconnect()?.let { token ->
-            Identity.getAuthorizationClient(this).clearToken(ClearTokenRequest.builder().setToken(token).build())
-                .addOnFailureListener(this) { model.notify("Disconnected locally. Manage Google access in Settings to revoke your grant.") }
+        val token = model.disconnect()
+        val client = Identity.getAuthorizationClient(this)
+        val request = RevokeAccessRequest.builder().setScopes(listOf(Scope("https://www.googleapis.com/auth/youtube.force-ssl"))).build()
+        client.revokeAccess(request).addOnFailureListener(this) {
+            if (token != null) client.clearToken(ClearTokenRequest.builder().setToken(token).build())
+            model.notify("Disconnected in VYBE. Manage Google access in Settings if you also want to revoke the grant.")
+        }
+    }
+    private fun switchAccount() {
+        val token = model.disconnect()
+        val client = Identity.getAuthorizationClient(this)
+        val request = RevokeAccessRequest.builder().setScopes(listOf(Scope("https://www.googleapis.com/auth/youtube.force-ssl"))).build()
+        client.revokeAccess(request).addOnCompleteListener(this) { result ->
+            if (!result.isSuccessful && token != null) {
+                client.clearToken(ClearTokenRequest.builder().setToken(token).build()).addOnCompleteListener(this) { model.authorize() }
+            } else model.authorize()
         }
     }
 }

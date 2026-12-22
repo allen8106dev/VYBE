@@ -6,7 +6,7 @@ Decision date: 2026-11-23. Preserve the existing `com.allen.vybe` application ID
 
 Use one app module with domain, catalog, data, library, playback, media, settings and designsystem packages; an experimental `browser-lab` Android library and Java-only `filter-native` dependency boundary. Manual application-scoped dependency injection is sufficient at this size; do not add Hilt solely for ceremony.
 
-Compose → Android ViewModel / StateFlow → repositories and PlaybackCoordinator. Room stores application-owned local playlists, favourite sample tracks and play history. DataStore stores preferences. Google tokens and YouTube API responses stay in memory, cleared on disconnect. Cloud playlist IDs, video IDs and playlist-item IDs remain distinct. No audio downloads.
+Compose → Android ViewModel / StateFlow → repositories and PlaybackCoordinator. Room stores local favourites and play history. DataStore stores preferences. Google tokens and YouTube API responses stay in memory, cleared on disconnect. Cloud playlist IDs, video IDs and playlist-item IDs remain distinct. Listener-imported audio is written to Android MediaStore under Music/VYBE and played through the offline queue.
 
 `MusicCatalogProvider`, `MusicSearchService`, `PlaylistRepository`, `RecommendationService`, `PlaybackEngine` and `QueueManager` define the main seams. Recommendations are local discovery of original samples, never represented as YouTube recommendations. Channel results are labelled channels, not inferred music artists; albums are not invented.
 

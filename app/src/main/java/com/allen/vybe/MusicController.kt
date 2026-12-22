@@ -24,6 +24,7 @@ class MusicController(private val app: MuseApplication) {
     private var queueFillJob: Job?=null
     private var queueFillGeneration=0L
     private var queueFillSeedId: String?=null
+    private var playbackRequest: Job?=null
     private var continuationJob: Job?=null
     private var continuationRequest: Pair<Long,String>?=null
     fun setAutoplay(enabled: Boolean) { scope.launch { app.preferences.autoplay(enabled) } }
@@ -135,7 +136,7 @@ class MusicController(private val app: MuseApplication) {
             if(mutableEngine.value===service)releaseEngine()
         }
         BrowserPlaybackService.songObserved={song ->
-            if(song.id!=lastRecorded&&song.id!="fixture"){
+            if(song.id!=lastRecorded&&song.id!="fixture"&&!song.id.isOfflineSong()){
                 lastRecorded=song.id
                 scope.launch {
                     app.database.library().saveSongs(listOf(SongEntity.from(song.track())))
@@ -167,11 +168,15 @@ class MusicController(private val app: MuseApplication) {
                 val recent=recentTracks.value+likedTracks.value
                 val cached=mutableRecommendations.value.tracks+mutableRequestedSearch.value?.tracks.orEmpty()
                 val fallback=RecommendationPolicy.select(cached+recent,queued)
+                if (current.id.isOfflineSong()) return@launch
                 val online=try { suggestionSource.songs(current,recent+queued) }
                 catch(cancelled: CancellationException){throw cancelled}
                 catch(_: Exception){emptyList()}
                 val tracks=RecommendationPolicy.mix(online+fallback,queued)
-                service.offerSuggestions(version,seedId,tracks.map { QueueSong(it.id,it.title,it.artist,it.artistArtworkUri.orEmpty()) })
+                val downloaded=try { app.downloads().mapNotNull { song -> song.video?.let { it to song } }.toMap() }
+                    catch(cancelled: CancellationException){throw cancelled}
+                    catch(_: Exception){emptyMap()}
+                service.offerSuggestions(version,seedId,tracks.map { it.queueSong(downloaded) })
             } catch(cancelled: CancellationException){throw cancelled}
             catch(_: Exception){service.offerSuggestions(version,seedId,emptyList())}
             finally { if(continuationRequest==key)continuationRequest=null }
@@ -187,54 +192,62 @@ class MusicController(private val app: MuseApplication) {
         }
     }
     fun play(tracks: List<Track>,index: Int=0,shuffle: Boolean=false,stopAtEnd: Boolean=false) {
-        val valid=QueueManager.playable(tracks).distinctBy { it.id }
-        if(valid.isEmpty())return
-        val fillGeneration=++queueFillGeneration
-        queueFillSeedId=null
-        recommendationsJob?.cancel()
-        queueFillJob?.cancel()
-        continuationJob?.cancel();continuationRequest=null
-        lastRecorded=""
-        val wanted=tracks.getOrNull(index)?.id
-        val seed=valid.singleOrNull()?.takeUnless { stopAtEnd }
-        val cachedSuggestions=if(seed!=null)RecommendationPolicy.select(mutableRecommendations.value.tracks,valid,4) else emptyList()
-        val fallbackSlots=(4-cachedSuggestions.size).coerceAtLeast(0)
-        val searchSuggestions=if(seed!=null)mutableRequestedSearch.value?.takeIf { result -> result.tracks.any { it.id==seed.id } }
-            ?.let { result -> RecommendationPolicy.select(result.tracks,valid+cachedSuggestions,fallbackSlots.coerceAtMost(2)) }.orEmpty() else emptyList()
-        val historySuggestions=if(seed!=null)RecommendationPolicy.select(recentTracks.value+likedTracks.value,valid+cachedSuggestions+searchSuggestions,(2-searchSuggestions.size).coerceAtLeast(0)) else emptyList()
-        val firstSuggestions=(cachedSuggestions+searchSuggestions+historySuggestions).take(4)
-        val queueTracks=valid+firstSuggestions
-        queueFillSeedId=seed?.id?.takeIf { queueTracks.size<5 }
-        val ordered=when {
-            shuffle&&valid.size>1 -> valid.shuffled()
-            shuffle -> valid+firstSuggestions.shuffled()
-            else -> queueTracks
-        }
-        val selectedIndex=if(shuffle&&valid.size>1)0 else ordered.indexOfFirst { it.id==wanted }.coerceAtLeast(0)
-        scope.launch { app.database.library().saveSongs(valid.map(SongEntity::from)) }
-        withEngine { service ->
-            service.load(ordered.map { it.id },selectedIndex,ordered.map { it.title },ordered.map { it.artist },ordered.map { it.artistArtworkUri.orEmpty() },stopAtEnd=stopAtEnd)
-            if(service.snapshot.shuffle!=shuffle)service.command("shuffle")
-            if(seed!=null&&service.snapshot.count<5) {
-                val version=service.queueVersion
-                queueFillJob=scope.launch {
-                    try {
-                        val online=suggestionSource.songs(seed,queueTracks,priority=true)
-                        if(service.queueVersion!=version)return@launch
-                        val local=try {
-                            (app.database.library().recentSongs().first()+app.database.library().likedSongs().first()).map { it.track() }
+        if(QueueManager.playable(tracks).isEmpty())return
+        playbackRequest?.cancel()
+        playbackRequest=scope.launch {
+            val downloaded = try {
+                app.downloads().mapNotNull { song -> song.video?.let { it to song } }.toMap()
+            } catch(cancelled: CancellationException) { throw cancelled }
+            catch(_: Exception) { emptyMap() }
+            val valid=QueueManager.playable(tracks).distinctBy { it.id }
+            val fillGeneration=++queueFillGeneration
+            queueFillSeedId=null
+            recommendationsJob?.cancel()
+            queueFillJob?.cancel()
+            continuationJob?.cancel();continuationRequest=null
+            lastRecorded=""
+            val wanted=tracks.getOrNull(index)?.id
+            val seed=valid.singleOrNull()?.takeUnless { stopAtEnd || it.id in downloaded }
+            val cachedSuggestions=if(seed!=null)RecommendationPolicy.select(mutableRecommendations.value.tracks,valid,4) else emptyList()
+            val fallbackSlots=(4-cachedSuggestions.size).coerceAtLeast(0)
+            val searchSuggestions=if(seed!=null)mutableRequestedSearch.value?.takeIf { result -> result.tracks.any { it.id==seed.id } }
+                ?.let { result -> RecommendationPolicy.select(result.tracks,valid+cachedSuggestions,fallbackSlots.coerceAtMost(2)) }.orEmpty() else emptyList()
+            val historySuggestions=if(seed!=null)RecommendationPolicy.select(recentTracks.value+likedTracks.value,valid+cachedSuggestions+searchSuggestions,(2-searchSuggestions.size).coerceAtLeast(0)) else emptyList()
+            val firstSuggestions=(cachedSuggestions+searchSuggestions+historySuggestions).take(4)
+            val queueTracks=valid+firstSuggestions
+            queueFillSeedId=seed?.id?.takeIf { queueTracks.size<5 }
+            val ordered=when {
+                shuffle&&valid.size>1 -> valid.shuffled()
+                shuffle -> valid+firstSuggestions.shuffled()
+                else -> queueTracks
+            }
+            val selectedIndex=if(shuffle&&valid.size>1)0 else ordered.indexOfFirst { it.id==wanted }.coerceAtLeast(0)
+            scope.launch { app.database.library().saveSongs(valid.map(SongEntity::from)) }
+            withEngine { service ->
+                val queue = ordered.map { it.queueSong(downloaded) }
+                service.load(queue.map { it.id },selectedIndex,queue.map { it.title },queue.map { it.artist },queue.map { it.artistImage },stopAtEnd=stopAtEnd)
+                if(service.snapshot.shuffle!=shuffle)service.command("shuffle")
+                if(seed!=null&&service.snapshot.count<5) {
+                    val version=service.queueVersion
+                    queueFillJob=scope.launch {
+                        try {
+                            val online=suggestionSource.songs(seed,queueTracks,priority=true)
+                            if(service.queueVersion!=version)return@launch
+                            val local=try {
+                                (app.database.library().recentSongs().first()+app.database.library().likedSongs().first()).map { it.track() }
+                            } catch(cancelled: CancellationException) { throw cancelled }
+                            catch(_: Exception) { emptyList() }
+                            val searchFallback=mutableRequestedSearch.value?.takeIf { result -> result.tracks.any { it.id==seed.id } }?.tracks.orEmpty()
+                            val candidates=RecommendationPolicy.mix(online+mutableRecommendations.value.tracks+local+searchFallback,queueTracks)
+                            service.fillQueueWithSuggestions(version,seed.id,candidates.map { it.queueSong(downloaded) })
                         } catch(cancelled: CancellationException) { throw cancelled }
-                        catch(_: Exception) { emptyList() }
-                        val searchFallback=mutableRequestedSearch.value?.takeIf { result -> result.tracks.any { it.id==seed.id } }?.tracks.orEmpty()
-                        val candidates=RecommendationPolicy.mix(online+mutableRecommendations.value.tracks+local+searchFallback,queueTracks)
-                        service.fillQueueWithSuggestions(version,seed.id,candidates.map { QueueSong(it.id,it.title,it.artist,it.artistArtworkUri.orEmpty()) })
-                    } catch(cancelled: CancellationException) { throw cancelled }
-                    catch(_: Exception) { /* Recommendation discovery must never interrupt playback. */ }
-                    finally {
-                        if(queueFillGeneration==fillGeneration) {
-                            queueFillSeedId=null
-                            if(service.queueVersion==version && service.isContinuousQueue && service.snapshot.videoId==seed.id && service.needsQueueSuggestions) {
-                                requestQueueSuggestions(service,seed.id)
+                        catch(_: Exception) { /* Recommendation discovery must never interrupt playback. */ }
+                        finally {
+                            if(queueFillGeneration==fillGeneration) {
+                                queueFillSeedId=null
+                                if(service.queueVersion==version && service.isContinuousQueue && service.snapshot.videoId==seed.id && service.needsQueueSuggestions) {
+                                    requestQueueSuggestions(service,seed.id)
+                                }
                             }
                         }
                     }
@@ -242,21 +255,47 @@ class MusicController(private val app: MuseApplication) {
             }
         }
     }
+    fun playDownloads(songs: List<DownloadedSong>, index: Int, shuffle: Boolean = false) {
+        if (index !in songs.indices) return
+        playbackRequest?.cancel()
+        recommendationsJob?.cancel()
+        queueFillGeneration++
+        queueFillJob?.cancel()
+        continuationJob?.cancel()
+        val ordered = if (shuffle) songs.shuffled() else songs
+        val selected = if (shuffle) 0 else index
+        val start = (selected - 99).coerceAtLeast(0)
+        val window = ordered.drop(start).take(100)
+        withEngine {
+            it.load(window.map { song -> "offline:${song.row}" }, selected - start,
+                window.map { song -> song.title }, window.map { song -> song.artist }, stopAtEnd = true)
+        }
+    }
     fun enqueue(track: Track,next: Boolean=false) {
         scope.launch { app.database.library().saveSongs(listOf(SongEntity.from(track))) }
-        withEngine { it.enqueue(QueueSong(track.id,track.title,track.artist,track.artistArtworkUri.orEmpty()),next) }
-        mutableMessage.value=if(next)"Playing next: ${track.title}" else "Added to queue"
+        scope.launch {
+            val downloaded=try { app.downloads().mapNotNull { song -> song.video?.let { it to song } }.toMap() }
+                catch(cancelled: CancellationException) { throw cancelled }
+                catch(_: Exception) { emptyMap() }
+            withEngine { it.enqueue(track.queueSong(downloaded),next) }
+            mutableMessage.value=if(next)"Playing next: ${track.title}" else "Added to queue"
+        }
     }
     fun command(command: String) { withEngine { it.command(command) } }
     fun enqueueAll(tracks: List<Track>) {
         val valid=QueueManager.playable(tracks).distinctBy{it.id}
         if(valid.isEmpty()){mutableMessage.value="No playable songs to add";return}
-        scope.launch{app.database.library().saveSongs(valid.map(SongEntity::from))}
-        withEngine { service->
-            val before=service.snapshot.count
-            service.enqueueAll(valid.map{QueueSong(it.id,it.title,it.artist,it.artistArtworkUri.orEmpty())})
-            val added=service.snapshot.count-before
-            mutableMessage.value=if(added==0)"These songs are already queued, or the 100-song queue is full" else "$added songs added to queue"
+        scope.launch {
+            app.database.library().saveSongs(valid.map(SongEntity::from))
+            val downloaded=try { app.downloads().mapNotNull { song -> song.video?.let { it to song } }.toMap() }
+                catch(cancelled: CancellationException) { throw cancelled }
+                catch(_: Exception) { emptyMap() }
+            withEngine { service->
+                val before=service.snapshot.count
+                service.enqueueAll(valid.map{it.queueSong(downloaded)})
+                val added=service.snapshot.count-before
+                mutableMessage.value=if(added==0)"These songs are already queued, or the 100-song queue is full" else "$added songs added to queue"
+            }
         }
     }
     fun playSearch(query: String) { withEngine { search(query,true,it) } }
@@ -308,7 +347,12 @@ class MusicController(private val app: MuseApplication) {
                 check(results.isNotEmpty()) { "No songs found for $query. Try another title or artist." }
                 app.database.library().saveSongs(results.map(SongEntity::from))
                 mutableRequestedSearch.value=SearchState(query,submitted=true,tracks=results,channels=page.channels,next=page.next)
-                if(play)this@MusicController.play(results.take(1)) else service?.prepareSongs(results.map { QueueSong(it.id,it.title,it.artist,it.artistArtworkUri.orEmpty()) })
+                if(play)this@MusicController.play(results.take(1)) else if(service!=null) {
+                    val downloaded=try { app.downloads().mapNotNull { song -> song.video?.let { it to song } }.toMap() }
+                        catch(cancelled: CancellationException) { throw cancelled }
+                        catch(_: Exception) { emptyMap() }
+                    service.prepareSongs(results.map { it.queueSong(downloaded) })
+                }
             } catch(cancelled: CancellationException){throw cancelled}
             catch(error: Exception){ val message=error.message?:"Could not find that song. Try again.";mutableRequestedSearch.value=SearchState(query,submitted=true,error=message);service?.reportError(message);mutableMessage.value=message }
         }

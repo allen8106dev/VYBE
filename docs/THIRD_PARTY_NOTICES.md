@@ -34,3 +34,5 @@ EasyList and EasyPrivacy are bundled unmodified under the selected CC BY-SA 3.0 
 
 
 Automatic lyrics use the public LRCLIB API (https://lrclib.net/docs). No lyrics database or provider source code is bundled. User-requested metadata is transmitted without Google credentials; results remain bounded and cached in process memory. Public API availability is not a commercial lyric redistribution licence. Resolve lyrics rights and configure the real public project/contact identity before distribution. The YouTube browser response-filter script is original VYBE experimental code; it is not copied from Brave or uBlock.
+
+VYBE uses LAME 3.100 by the LAME Project under the GNU Library General Public License version 2 or later. See LAME-LGPL-2.0.txt. LAME encodes decoded PCM into MP3. The native bridge is in app/src/main/cpp. The build uses the unmodified com.fpliu.ndk.pkg.prefab.android.21:lame:3.100 package from Maven Central. Source and acknowledgments are available from https://lame.sourceforge.io/ and https://sourceforge.net/projects/lame/files/lame/3.100/ . To relink, replace the lame dependency with a compatible Prefab package and rebuild the app.
