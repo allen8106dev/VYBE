@@ -166,7 +166,9 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
             }
             catch (e: Exception) { val message = error(e); mutableAccount.value = mutableAccount.value.copy(loading = false, error = message)
                 if (app.youtube.connected) {
-                    try { mutableCloud.value = app.youtube.playlists().filterNot { it.description.startsWith("VYBE transfer ") } }
+                    try { mutableCloud.value = app.youtube.playlists().filterNot {
+                        it.description.startsWith("RiffPlum transfer ") || it.description.startsWith("VYBE transfer ")
+                    } }
                     catch (cancelled: CancellationException) { throw cancelled }
                     catch (_: Exception) { /* Keep the original error visible. */ }
                 }

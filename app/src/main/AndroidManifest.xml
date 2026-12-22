@@ -22,15 +22,15 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.VYBE">
+        android:theme="@style/Theme.RiffPlum">
         <service android:name=".WakeVoiceService" android:exported="false" android:foregroundServiceType="microphone" />
-        <activity android:name=".BrowserMusicActivity" android:exported="false" android:theme="@style/Theme.VYBE" />
+        <activity android:name=".BrowserMusicActivity" android:exported="false" android:theme="@style/Theme.RiffPlum" />
         <activity
             android:name=".MainActivity"
             android:launchMode="singleTop"
             android:exported="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
-            android:theme="@style/Theme.VYBE"
+            android:theme="@style/Theme.RiffPlum"
             android:windowSoftInputMode="adjustResize">
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <intent-filter>

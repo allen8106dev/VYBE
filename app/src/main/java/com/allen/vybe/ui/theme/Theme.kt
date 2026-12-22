@@ -4,16 +4,31 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-val MuseGreen = Color(0xFF88EDB0)
-private val MuseColors = darkColorScheme(
-    primary = MuseGreen, onPrimary = Color(0xFF062E19),
-    primaryContainer = Color(0xFF244936), onPrimaryContainer = Color(0xFFB8F7D2),
-    secondary = Color(0xFFB9D8C6), background = Color(0xFF090D0B),
-    secondaryContainer = Color(0xFF244936), onSecondaryContainer = MuseGreen,
-    surface = Color(0xFF111713), surfaceVariant = Color(0xFF202923),
-    onBackground = Color(0xFFF2F6F0), onSurface = Color(0xFFF2F6F0),
-    onSurfaceVariant = Color(0xFFA3B0A7), outline = Color(0xFF3A483E)
-    ,outlineVariant = Color(0xFF303D34), inverseSurface = Color(0xFF293C31), inverseOnSurface = Color(0xFFF2F6F0), inversePrimary = MuseGreen
+val RiffPlumElectric = Color(0xFFD02BFF)
+val RiffPlumLavender = Color(0xFFC7A1FF)
+private val RiffPlumColors = darkColorScheme(
+    primary = RiffPlumElectric,
+    onPrimary = Color(0xFF1B0024),
+    primaryContainer = Color(0xFF351344),
+    onPrimaryContainer = Color(0xFFF0D7FF),
+    secondary = RiffPlumLavender,
+    onSecondary = Color(0xFF21142E),
+    secondaryContainer = Color(0xFF30243E),
+    onSecondaryContainer = Color(0xFFE9D7FF),
+    tertiary = Color(0xFFE4B9FF),
+    background = Color(0xFF0F0622),
+    surface = Color(0xFF15101D),
+    surfaceVariant = Color(0xFF241B2E),
+    onBackground = Color(0xFFF6EFFA),
+    onSurface = Color(0xFFF6EFFA),
+    onSurfaceVariant = Color(0xFFBDB1C8),
+    outline = Color(0xFF5A4C66),
+    outlineVariant = Color(0xFF392D44),
+    inverseSurface = Color(0xFFECE2F3),
+    inverseOnSurface = Color(0xFF2A2230),
+    inversePrimary = Color(0xFF7F16A8)
 )
 @Composable
-fun VYBETheme(content: @Composable () -> Unit) { MaterialTheme(colorScheme = MuseColors, typography = Typography, content = content) }
+fun RiffPlumTheme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = RiffPlumColors, typography = Typography, content = content)
+}

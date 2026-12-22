@@ -339,9 +339,9 @@ class MusicController(private val app: MuseApplication) {
             service?.reportError(null)
             try {
                 if(!app.youtube.connected){
-                    check(app.restoreAccount) { "Connect YouTube in VYBE Settings to search for songs." }
+                    check(app.restoreAccount) { "Connect YouTube in RiffPlum Settings to search for songs." }
                     val grant=app.googleGrant()
-                    check(!grant.hasResolution()&&!grant.accessToken.isNullOrBlank()) { "Connect YouTube in VYBE Settings to search for songs." }
+                    check(!grant.hasResolution()&&!grant.accessToken.isNullOrBlank()) { "Connect YouTube in RiffPlum Settings to search for songs." }
                     if (!app.youtube.connected && app.restoreAccount) app.youtube.connect(grant.accessToken!!)
                 }
                 val page=app.youtube.search(query)

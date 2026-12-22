@@ -17,7 +17,7 @@ class YouTubeException(val status: Int, val reason: String, val diagnostic: Stri
 fun apiErrorMessage(status: Int, reason: String): String = when {
     status == 401 -> "Your Google authorization expired. Connect YouTube again."
     reason in setOf("quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded") || status == 429 -> "YouTube API quota is exhausted. Try later; repeated retries use more quota."
-    reason in setOf("channelNotFound", "youtubeSignupRequired") -> "YouTube could not find a channel for the connected account. Open YouTube with that same Google account, finish channel setup if prompted, then reconnect in Muse."
+    reason in setOf("channelNotFound", "youtubeSignupRequired") -> "YouTube could not find a channel for the connected account. Open YouTube with that same Google account, finish channel setup if prompted, then reconnect in RiffPlum."
     reason == "playlistNotFound" -> "This playlist is no longer available. Refresh your library."
     reason in setOf("videoNotFound", "playlistItemNotFound") -> "This playlist item or video is no longer available. Refresh your library."
     status == 403 -> "YouTube denied this action. Check API access, playlist ownership and permissions."

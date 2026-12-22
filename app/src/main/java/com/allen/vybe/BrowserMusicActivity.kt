@@ -45,7 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.allen.vybe.browser.*
 import com.allen.vybe.designsystem.*
 import com.allen.vybe.lyrics.*
-import com.allen.vybe.ui.theme.VYBETheme
+import com.allen.vybe.ui.theme.RiffPlumTheme
 import kotlinx.coroutines.*
 
 /** Native music-player surface around the same independently tested browser engine. */
@@ -67,7 +67,7 @@ class BrowserMusicActivity : ComponentActivity() {
         if(savedInstanceState == null) initialQueue = intent.getStringArrayListExtra("queue")
         val target = Intent(this, BrowserPlaybackService::class.java)
         startForegroundService(target); bindService(target, connection, BIND_AUTO_CREATE)
-        setContent { VYBETheme { Box(Modifier.fillMaxSize()) { BrowserEngineHost(engine); ConnectedBrowserPlayerScreen(engine, ::finish) } } }
+        setContent { RiffPlumTheme { Box(Modifier.fillMaxSize()) { BrowserEngineHost(engine); ConnectedBrowserPlayerScreen(engine, ::finish) } } }
     }
     override fun onDestroy() { unbindService(connection); super.onDestroy() }
 }
@@ -125,7 +125,7 @@ fun BrowserPlayerScreen(engine: BrowserPlaybackService?, player: BrowserPlayerSt
         Surface(Modifier.fillMaxSize()) {
             LazyColumn(
                 Modifier.fillMaxSize()
-                    .background(Brush.verticalGradient(listOf(Color(0xFF234936), Color(0xFF090D0B), Color(0xFF090D0B))))
+                    .background(Brush.verticalGradient(listOf(Color(0xFF2B123A), Color(0xFF0F0622), Color(0xFF0F0622))))
                     .safeDrawingPadding(),
                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -135,7 +135,7 @@ fun BrowserPlayerScreen(engine: BrowserPlaybackService?, player: BrowserPlayerSt
                         ActionIcon(Icons.Rounded.KeyboardArrowDown, "Back to library") { onBack() }
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("NOW PLAYING", style = MaterialTheme.typography.labelSmall, color = Muted)
-                            Text("VYBE", style = MaterialTheme.typography.labelLarge)
+                            Text("RiffPlum", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
                         }
                         ActionIcon(Icons.Rounded.MoreHoriz, "Song options") { val song=player.songs.getOrNull(player.index);if(song!=null&&onMore!=null)onMore(song.track()) else showDetails=true }
                     }
@@ -216,7 +216,7 @@ fun BrowserPlayerScreen(engine: BrowserPlaybackService?, player: BrowserPlayerSt
                     player.error?.let { Text(it,color=MaterialTheme.colorScheme.error);TextButton(onClick={engine?.command("play")}){Text("Try playback again")} }
                 }
                 item {
-                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF244936))) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                                 Text("Lyrics",Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -292,7 +292,7 @@ fun ConnectedBrowserMiniPlayer(open: () -> Unit, control: (String) -> Unit,vm: M
 
 @Composable
 fun BrowserMiniPlayer(state: BrowserPlayerState, open: () -> Unit, control: (String) -> Unit,liked: Boolean=false,onLike: (()->Unit)?=null,liveProgress: Boolean=false) {
-    Surface(onClick = open, color = Color(0xFF234936), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+    Surface(onClick = open, color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
         Column {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 RemoteArtwork(youtubeArtwork(state.videoId), "Mini-player song artwork", Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)), targetPixels = 128)

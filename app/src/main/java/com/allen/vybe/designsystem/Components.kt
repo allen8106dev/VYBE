@@ -30,7 +30,7 @@ import com.allen.vybe.domain.*
 
 val Muted @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 @Composable
-fun Artwork(palette: Int, modifier: Modifier = Modifier, label: String = "Original Muse artwork") {
+fun Artwork(palette: Int, modifier: Modifier = Modifier, label: String = "Original music artwork") {
     val colors = when (palette % 3) {
         1 -> listOf(Color(0xFFB68ADA), Color(0xFF312240))
         2 -> listOf(Color(0xFFF0B58D), Color(0xFF543040))
@@ -41,7 +41,7 @@ fun Artwork(palette: Int, modifier: Modifier = Modifier, label: String = "Origin
             val unit = size.minDimension
             val center = Offset(size.width * .57f, size.height * .43f)
             for (i in 0..8) drawCircle(Color.White.copy(alpha = .055f + i * .009f), unit * (.13f + i * .052f), center, style = Stroke(unit * .021f))
-            drawCircle(Color(0xFF081E1B).copy(alpha = .55f), unit * .12f, center)
+            drawCircle(Color(0xFF170D20).copy(alpha = .55f), unit * .12f, center)
             drawCircle(Color.White.copy(alpha = .8f), unit * .012f, center)
             drawLine(Color.White.copy(alpha = .3f), Offset(unit * .12f, size.height * .82f), Offset(size.width * .88f, size.height * .82f), unit * .005f, StrokeCap.Round)
         }

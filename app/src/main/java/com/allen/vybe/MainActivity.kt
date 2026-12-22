@@ -19,7 +19,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
-import com.allen.vybe.ui.theme.VYBETheme
+import com.allen.vybe.ui.theme.RiffPlumTheme
 import com.google.android.gms.auth.api.identity.*
 import com.google.android.gms.common.api.Scope
 
@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity() {
         incomingSearch=savedInstanceState?.getInt("incomingSearch")?:0
         incomingVoice=savedInstanceState?.getInt("incomingVoice")?:0
         if(savedInstanceState==null)handleIntent(intent)
-        setContent { VYBETheme { MuseApp(model, onConnect = ::chooseAccount, onDisconnect = ::disconnect, onSwitchAccount = ::chooseAccount, incomingSearch = incomingSearch, incomingVoice = incomingVoice) } }
+        setContent { RiffPlumTheme { MuseApp(model, onConnect = ::chooseAccount, onDisconnect = ::disconnect, onSwitchAccount = ::chooseAccount, incomingSearch = incomingSearch, incomingVoice = incomingVoice) } }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 model.restoreOnStart()
@@ -87,7 +87,7 @@ class MainActivity : ComponentActivity() {
         }.setScopes(listOf(Scope("https://www.googleapis.com/auth/youtube.force-ssl"))).build()
         client.revokeAccess(request).addOnFailureListener(this) {
             if (token != null) client.clearToken(ClearTokenRequest.builder().setToken(token).build())
-            model.notify("Disconnected in VYBE. Manage Google access in Settings if you also want to revoke the grant.")
+            model.notify("Disconnected in RiffPlum. Manage Google access in Settings if you also want to revoke the grant.")
         }
     }
     private fun chooseAccount() {

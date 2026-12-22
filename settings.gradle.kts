@@ -22,7 +22,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "VYBE"
+rootProject.name = "RiffPlum"
 include(":app")
  
 include(":browser-lab")

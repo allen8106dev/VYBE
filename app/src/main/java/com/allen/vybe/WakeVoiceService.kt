@@ -84,7 +84,7 @@ class WakeVoiceService: Service() {
     }
     @SuppressLint("MissingPermission", "WakelockTimeout")
     private fun listen() {
-        val lock=getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"VYBE:voice")
+        val lock=getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"RiffPlum:voice")
         lock.acquire()
         var model: Model?=null
         var decoder: OfflineVoiceDecoder?=null

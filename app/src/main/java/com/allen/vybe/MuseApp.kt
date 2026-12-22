@@ -16,6 +16,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,8 +32,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -167,7 +171,7 @@ fun MuseApp(vm: MuseViewModel,onConnect: ()->Unit,onDisconnect: ()->Unit,onSwitc
                 ) { destination ->
                 screenState.SaveableStateProvider(destination) {
                 when {
-                    destination=="home" -> HomeScreen(vm,{go("settings")},{query->if(query.isNotBlank())vm.search(query);go("search")},play,{options=it},{tab->if(tab=="Liked songs")go("liked") else go("library")},voiceSearch,::requestYoutubeConnection,{go("getting-started")},onSwitchAccount)
+                    destination=="home" -> HomeScreen(vm,{go("settings")},{query->if(query.isNotBlank())vm.search(query);go("search")},play,{options=it},{tab->if(tab=="Liked songs")go("liked") else go("library")},voiceSearch,::requestYoutubeConnection,{go("getting-started")})
                     destination=="search" -> SearchScreen(vm,play,{options=it},{open("https://www.youtube.com/channel/$it")},{requestYoutubeConnection()},onVoice=voiceSearch)
                     destination=="library" -> LibraryScreen(vm,{go("playlist/${it.id}/${it.cloud}")},{go("liked")},::requestYoutubeConnection,::openDownloads,onSwitchAccount)
                     destination=="liked" -> LikedSongsScreen(vm,::back,{options=it})
@@ -197,12 +201,12 @@ fun MuseApp(vm: MuseViewModel,onConnect: ()->Unit,onDisconnect: ()->Unit,onSwitc
         } else vm.play(listOf(selected))
     } }
     adding?.let { AddToPlaylistDialog(vm,it){adding=null} }
-    if(consent)AlertDialog(onDismissRequest={consent=false},title={Text("Connect YouTube")},text={Text("Choose the Google account you want to use. Google will ask you to approve playlist access; VYBE never sees your password. Your playlists stay in that YouTube account, while likes and imported audio stay on this device. YouTube music streams in the player. Download MP3 sends the public video URL to ArgonFetch. Downloads and imports stay on this device.")},confirmButton={Button(onClick={consent=false;onConnect()}){Text("Choose Google account")}},dismissButton={TextButton(onClick={consent=false}){Text("Cancel")}})
+    if(consent)AlertDialog(onDismissRequest={consent=false},title={Text("Connect YouTube")},text={Text("Choose the Google account you want to use. Google will ask you to approve playlist access; RiffPlum never sees your password. Your playlists stay in that YouTube account, while likes and imported audio stay on this device. YouTube music streams in the player. Download MP3 sends the public video URL to ArgonFetch. Downloads and imports stay on this device.")},confirmButton={Button(onClick={consent=false;onConnect()}){Text("Choose Google account")}},dismissButton={TextButton(onClick={consent=false}){Text("Cancel")}})
 }
 
 
 @Composable
-fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play: (Track)->Unit,more: (Track)->Unit,library: (String)->Unit,voice: ()->Unit={},connect: ()->Unit=settings,guide: ()->Unit={},switchAccount: ()->Unit=settings) {
+fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play: (Track)->Unit,more: (Track)->Unit,library: (String)->Unit,voice: ()->Unit={},connect: ()->Unit=settings,guide: ()->Unit={}) {
     val recent by vm.recentSongs.collectAsStateWithLifecycle()
     val liked by vm.likedSongs.collectAsStateWithLifecycle()
     val account by vm.account.collectAsStateWithLifecycle()
@@ -226,15 +230,19 @@ fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play:
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         item {
             Row(Modifier.fillMaxWidth().padding(bottom=20.dp),verticalAlignment=Alignment.CenterVertically) {
-                Text("VYBE",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Black)
+                Image(
+                    painter = painterResource(R.drawable.riffplum_logo),
+                    contentDescription = null,
+                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(11.dp))
+                )
+                Text("RiffPlum",Modifier.weight(1f).padding(start = 12.dp),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Black,maxLines=1)
                 ActionIcon(Icons.Rounded.Mic,"Voice assistant",click=voice)
-                ActionIcon(Icons.Rounded.HelpOutline,"Getting started",click=guide)
-                if (account.connected) ActionIcon(Icons.Rounded.AccountCircle, "Switch Google account", click = switchAccount)
                 ActionIcon(Icons.Rounded.Settings,"Settings",click=settings)
             }
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(listOf(Color(0xFF284D3A),Color(0xFF152B25)))).padding(26.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-                Text("PRESS PLAY ON SOMETHING GOOD",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)
-                Text("Your next\nfavourite.",style=MaterialTheme.typography.displaySmall,fontWeight=FontWeight.Bold)
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Brush.linearGradient(listOf(Color(0xFF281239),Color(0xFF181020),Color(0xFF15101D)))).padding(24.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+                Text("YOUR LISTENING SPACE",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.secondary,letterSpacing=1.2.sp)
+                Text(stringResource(R.string.brand_tagline),style=MaterialTheme.typography.displaySmall,fontWeight=FontWeight.Bold,lineHeight=40.sp)
+                Text("Find the songs you love and make the library your own.",style=MaterialTheme.typography.bodyMedium,color=Muted)
                 Button(onClick={search("")},contentPadding=PaddingValues(horizontal=22.dp,vertical=12.dp)){Icon(Icons.Rounded.Search,null);Spacer(Modifier.width(8.dp));Text("Find music")}
             }
         }
@@ -344,7 +352,7 @@ fun SongActions(vm: MuseViewModel,track: Track,dismiss: ()->Unit,playlist: ()->U
     if (deleting && saved != null) {
         AlertDialog(onDismissRequest = { deleting = false }, title = { Text("Delete downloaded file?") },
             text = { Text(if (imported) "Delete ${saved.title}.mp3 and remove it from likes and playlists on this device?"
-                else "Delete ${saved.title}.mp3 from Music/VYBE? Your YouTube playlists stay unchanged.") },
+                else "Delete ${saved.title}.mp3 from ${saved.relativePath.trimEnd('/')}? Your YouTube playlists stay unchanged.") },
             confirmButton = { TextButton(onClick = {
                 vm.removeDownload(saved, vm.music.currentSongId.value == "offline:${saved.row}")
                 dismiss()

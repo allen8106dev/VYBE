@@ -31,7 +31,14 @@ import com.allen.vybe.designsystem.PageTitle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-data class DownloadedSong(val row: Long, val title: String, val artist: String, val video: String?, val size: Long)
+data class DownloadedSong(
+    val row: Long,
+    val title: String,
+    val artist: String,
+    val video: String?,
+    val size: Long,
+    val relativePath: String = "Music/RiffPlum/"
+)
 
 internal fun DownloadedSong.track() = Track(video ?: "offline:$row", title, artist)
 
@@ -52,15 +59,16 @@ private val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
 
 internal suspend fun Context.downloads(): List<DownloadedSong> = withContext(Dispatchers.IO) {
     val metadata = getSharedPreferences("download_metadata", 0)
-    contentResolver.query(collection, arrayOf("_id", "_display_name", "_size"),
-        "relative_path=? AND mime_type=? AND is_pending=0", arrayOf("Music/VYBE/", "audio/mpeg"),
+    contentResolver.query(collection, arrayOf("_id", "_display_name", "_size", "relative_path"),
+        "relative_path IN (?, ?) AND mime_type=? AND is_pending=0",
+        arrayOf("Music/RiffPlum/", "Music/VYBE/", "audio/mpeg"),
         "date_added DESC, _id DESC")?.use { rows ->
         buildList {
             while (rows.moveToNext()) {
                 val row = rows.getLong(0)
                 add(DownloadedSong(row, rows.getString(1).removeSuffix(".mp3"),
                     metadata.getString("artist$row", null) ?: "On this device",
-                    metadata.getString("video$row", null), rows.getLong(2)))
+                    metadata.getString("video$row", null), rows.getLong(2), rows.getString(3)))
             }
         }
     }.orEmpty()
@@ -138,7 +146,7 @@ fun DownloadsScreen(
                 Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Rounded.DownloadDone, null, Modifier.size(46.dp), tint = MaterialTheme.colorScheme.primary)
                     Text("On this device", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                    Text("${songs.size} saved ${if (songs.size == 1) "track" else "tracks"} · Music/VYBE", color = Muted)
+                    Text("${songs.size} saved ${if (songs.size == 1) "track" else "tracks"} · on this device", color = Muted)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(onClick = { vm.music.playDownloads(visible, 0) }, enabled = visible.isNotEmpty()) {
                             Icon(Icons.Rounded.PlayArrow, null); Text("Play all")
@@ -200,6 +208,6 @@ fun DownloadsScreen(
 
 internal suspend fun Context.deleteDownload(song: DownloadedSong) = withContext(Dispatchers.IO) {
     val uri = ContentUris.withAppendedId(collection, song.row)
-    check(contentResolver.delete(uri, "relative_path=?", arrayOf("Music/VYBE/")) == 1)
+    check(contentResolver.delete(uri, "relative_path=?", arrayOf(song.relativePath)) == 1)
     getSharedPreferences("download_metadata", 0).edit().remove("artist${song.row}").remove("video${song.row}").apply()
 }

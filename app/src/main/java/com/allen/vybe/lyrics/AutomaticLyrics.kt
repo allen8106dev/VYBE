@@ -25,7 +25,7 @@ object AutomaticLyrics {
         val query = "track_name=${URLEncoder.encode(track.take(200), "UTF-8")}&artist_name=${URLEncoder.encode(artist.take(150), "UTF-8")}"
         val connection = URI("https://lrclib.net/api/search?$query").toURL().openConnection() as HttpURLConnection
         connection.connectTimeout = 10000; connection.readTimeout = 10000; connection.instanceFollowRedirects = false
-        connection.setRequestProperty("User-Agent", "VYBE/1.0 (Android; com.allen.vybe; local development prototype)")
+        connection.setRequestProperty("User-Agent", "RiffPlum/1.0 (Android; com.allen.vybe)")
         connection.setRequestProperty("Accept", "application/json")
         try {
             if(connection.responseCode != 200) return@withContext LyricsResult(message = if(connection.responseCode == 429) "Lyrics service is busy. Try again later." else "Lyrics service unavailable")

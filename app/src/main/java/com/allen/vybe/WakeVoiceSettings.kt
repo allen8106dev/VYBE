@@ -26,7 +26,7 @@ fun WakeVoiceSettings(notify: (String)->Unit) {
     val state by WakeVoiceService.state.collectAsStateWithLifecycle()
     fun start() {
         runCatching {ContextCompat.startForegroundService(context,Intent(context,WakeVoiceService::class.java))}
-            .onFailure {notify("Could not start listening. Keep VYBE open and try again.")}
+            .onFailure {notify("Could not start listening. Keep RiffPlum open and try again.")}
     }
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){result ->
         if(result[Manifest.permission.RECORD_AUDIO]==true||ContextCompat.checkSelfPermission(context,Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)start()
@@ -41,7 +41,7 @@ fun WakeVoiceSettings(notify: (String)->Unit) {
                 else permission.launch(if(Build.VERSION.SDK_INT>=33)arrayOf(Manifest.permission.RECORD_AUDIO,Manifest.permission.POST_NOTIFICATIONS)else arrayOf(Manifest.permission.RECORD_AUDIO))
             })
         }
-        Text("Say “Hey Music”, wait for the vibration, then “pause”, “next song”, “play Believer by Imagine Dragons”, “shuffle on”, or “go home”. Say “Hey Music, stop listening” to turn it off. English commands and song search work directly in VYBE.",style=MaterialTheme.typography.bodySmall)
+        Text("Say “Hey Music”, wait for the vibration, then “pause”, “next song”, “play Believer by Imagine Dragons”, “shuffle on”, or “go home”. Say “Hey Music, stop listening” to turn it off. English commands and song search work directly in RiffPlum.",style=MaterialTheme.typography.bodySmall)
         Text("Listens on this phone, including while locked. No audio is saved or uploaded. Continuous listening uses extra battery. Stop here or from the microphone notification. Enable again after restarting the app or phone.",style=MaterialTheme.typography.bodySmall,color=Muted)
         if(state.heard.isNotBlank())Text("Last command: ${state.heard}",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.primary)
     }}

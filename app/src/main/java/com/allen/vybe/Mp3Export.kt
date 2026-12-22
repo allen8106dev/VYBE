@@ -91,11 +91,11 @@ internal suspend fun Context.exportMp3(title: String, local: Uri?, remote: URI?,
                 "Invalid MP3 response"
             }
         }
-        val name = title.replace(Regex("""[\\/:*?"<>|\p{Cntrl}]"""), "_").trim(' ', '.').take(60).ifBlank { "VYBE" }
+        val name = title.replace(Regex("""[\\/:*?"<>|\p{Cntrl}]"""), "_").trim(' ', '.').take(60).ifBlank { "RiffPlum" }
         val values = ContentValues().apply {
             put(MediaStore.Audio.Media.DISPLAY_NAME, "$name.mp3")
             put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg")
-            put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/VYBE")
+            put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/RiffPlum")
             put(MediaStore.Audio.Media.IS_PENDING, 1)
         }
         val dest = checkNotNull(contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values))

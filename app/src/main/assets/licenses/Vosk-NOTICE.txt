@@ -1,4 +1,4 @@
-VYBE offline speech recognition
+RiffPlum offline speech recognition
 
 Vosk Android API 0.3.75
 Copyright Alpha Cephei Inc. and Vosk contributors.

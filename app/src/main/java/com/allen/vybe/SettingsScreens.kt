@@ -65,21 +65,21 @@ fun SettingsScreen(vm: MuseViewModel,back: ()->Unit,connect: ()->Unit,disconnect
             Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Rounded.AutoAwesome,null,tint=MaterialTheme.colorScheme.primary);Text("Hands-free listening",Modifier.padding(start=12.dp),fontWeight=FontWeight.Bold)}
             Text("Try asking Gemini:",color=Muted)
             Text("“Pause the music”\n“Resume”\n“Next song”",style=MaterialTheme.typography.bodyLarge)
-            Text("For song requests, tap the microphone in Search and say a title and artist. You can also hold the VYBE app icon and choose Voice search.",style=MaterialTheme.typography.bodySmall,color=Muted)
-            Text("If Gemini mishears VYBE, try spelling “V Y B E”. Song requests through Gemini depend on Google recognizing and routing to this app.",style=MaterialTheme.typography.bodySmall,color=Muted)
+            Text("For song requests, tap the microphone in Search and say a title and artist. You can also hold the RiffPlum app icon and choose Voice search.",style=MaterialTheme.typography.bodySmall,color=Muted)
+            Text("Song requests through Gemini depend on Google recognizing and routing to this app.",style=MaterialTheme.typography.bodySmall,color=Muted)
         }}}
         item{SectionTitle("Storage & privacy")}
         item{SettingsGroup {
             ActionRow(Icons.Rounded.History,"Clear listening and search history"){clear=true}
             HorizontalDivider(Modifier.padding(horizontal=20.dp))
             ActionRow(Icons.Rounded.ManageAccounts,"Manage Google access"){open("https://myaccount.google.com/permissions")}
-            Text("Playlists live on YouTube. Likes and history stay on this phone. VYBE remembers your chosen account on this phone. Google access tokens stay in memory.",Modifier.padding(20.dp),style=MaterialTheme.typography.bodySmall,color=Muted)
+            Text("Playlists live on YouTube. Likes and history stay on this phone. RiffPlum remembers your chosen account on this phone. Google access tokens stay in memory.",Modifier.padding(20.dp),style=MaterialTheme.typography.bodySmall,color=Muted)
         }}
-        item{SectionTitle("About VYBE")}
+        item{SectionTitle("About RiffPlum")}
         item{SettingsGroup {
             ActionRow(Icons.Rounded.Description,"YouTube terms"){open("https://www.youtube.com/t/terms")}
             ActionRow(Icons.Rounded.PrivacyTip,"Google privacy policy"){open("https://policies.google.com/privacy")}
-            Text("VYBE 1.0\nA little space for sound.",Modifier.padding(20.dp),style=MaterialTheme.typography.bodySmall,color=Muted)
+            Text("RiffPlum 1.0\nYour music. Your rules.",Modifier.padding(20.dp),style=MaterialTheme.typography.bodySmall,color=Muted)
         }}
         item{Spacer(Modifier.height(12.dp))}
     }
@@ -91,12 +91,12 @@ fun SettingsScreen(vm: MuseViewModel,back: ()->Unit,connect: ()->Unit,disconnect
 @Composable
 fun GettingStartedScreen(back: () -> Unit, connect: () -> Unit, importAudio: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        item { PageTitle("Getting started", "A few quick steps to make VYBE yours.", back) }
+        item { PageTitle("Getting started", "A few quick steps to make RiffPlum yours.", back) }
         item {
             Card(shape=RoundedCornerShape(26.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)) {
                 Column(Modifier.fillMaxWidth().padding(22.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                     Text("1. Connect YouTube",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-                    Text("Tap below, choose the Google account you want, then allow VYBE to manage your YouTube playlists. Each person connects their own account.",color=Muted)
+                    Text("Tap below, choose the Google account you want, then allow RiffPlum to manage your YouTube playlists. Each person connects their own account.",color=Muted)
                     Button(onClick=connect){Text("Choose Google account")}
                 }
             }
@@ -109,10 +109,10 @@ fun GettingStartedScreen(back: () -> Unit, connect: () -> Unit, importAudio: () 
             Text("Playlists are saved to the connected YouTube account. Likes and imported audio stay on this device.",color=Muted)
             HorizontalDivider(Modifier.padding(vertical=6.dp))
             Text("4. Listen offline",fontWeight=FontWeight.Bold)
-            Text("Choose Download MP3 from a song menu to save it to Music/VYBE. ArgonFetch receives the public video URL. Use Your library + → Import audio to choose an audio file already on your device. Imported tracks play offline.",color=Muted)
+            Text("Choose Download MP3 from a song menu to save an MP3 on this device. ArgonFetch receives the public video URL. Use Your library + → Import audio to choose an audio file already on your device. Imported tracks play offline.",color=Muted)
             OutlinedButton(onClick=importAudio){Icon(Icons.Rounded.FileOpen,null);Text("Import audio",Modifier.padding(start=8.dp))}
         } } }
-        item { Text("If Google says VYBE is still in testing or unavailable, the app publisher needs to finish Google OAuth setup before broader sign-in works.",style=MaterialTheme.typography.bodySmall,color=Muted) }
+        item { Text("If Google says RiffPlum is still in testing or unavailable, the app publisher needs to finish Google OAuth setup before broader sign-in works.",style=MaterialTheme.typography.bodySmall,color=Muted) }
     }
 }
 

@@ -47,7 +47,7 @@ suspend fun MuseApplication.migratePlaylists(progress: (String) -> Unit) = migra
         val entries = dao.entries(source.id)
         val expected = entries.map { it.trackId }
         progress("Moving playlist ${index + 1} of ${pending.size} to YouTube")
-        val marker = "VYBE transfer ${source.id}"
+        val marker = "RiffPlum transfer ${source.id}"
         val saved = checkpoints.getString(source.id, null)
         val owned = confirmed<List<com.allen.vybe.domain.MusicPlaylist>>({ lists ->
             saved == null || lists.any { it.id == saved }
