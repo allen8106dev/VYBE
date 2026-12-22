@@ -142,48 +142,37 @@ fun DownloadsScreen(
                 action = { ActionIcon(Icons.Rounded.Add, "Import audio") { importing = true } })
         }
         item {
-            Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-                Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(Icons.Rounded.DownloadDone, null, Modifier.size(46.dp), tint = MaterialTheme.colorScheme.primary)
-                    Text("On this device", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                    Text("${songs.size} saved ${if (songs.size == 1) "track" else "tracks"} · on this device", color = Muted)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(onClick = { vm.music.playDownloads(visible, 0) }, enabled = visible.isNotEmpty()) {
-                            Icon(Icons.Rounded.PlayArrow, null); Text("Play all")
-                        }
-                        FilledTonalButton(onClick = { vm.music.playDownloads(visible, 0, shuffle = true) }, enabled = visible.isNotEmpty()) {
-                            Icon(Icons.Rounded.Shuffle, null); Text("Shuffle")
-                        }
-                    }
-                }
-            }
-        }
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = { importing = true }) { Icon(Icons.Rounded.Add, null); Text("Import audio") }
-                TextButton(onClick = {
-                    editing = !editing
-                    query = ""
-                    chooseSort("Custom order")
-                }, enabled = editing || songs.isNotEmpty()) {
-                    Icon(if (editing) Icons.Rounded.Check else Icons.Rounded.Edit, null)
-                    Text(if (editing) "Done editing" else "Edit songs")
-                }
-            }
             if (!editing) OutlinedTextField(query, { query = it.take(150) }, Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp), placeholder = { Text("Find a download") },
                 leadingIcon = { Icon(Icons.Rounded.Search, null) }, singleLine = true,
                 trailingIcon = { if (query.isNotBlank()) ActionIcon(Icons.Rounded.Close, "Clear search") { query = "" } })
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = { vm.music.playDownloads(visible, 0) }, modifier = Modifier.weight(1f), enabled = visible.isNotEmpty()) {
+                    Icon(Icons.Rounded.PlayArrow, null)
+                    Text("Play all")
+                }
+                FilledTonalButton(onClick = { vm.music.playDownloads(visible, 0, shuffle = true) }, modifier = Modifier.weight(1f), enabled = visible.isNotEmpty()) {
+                    Icon(Icons.Rounded.Shuffle, null)
+                    Text("Shuffle")
+                }
+            }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box {
-                    TextButton(onClick = { sortMenu = true }, enabled = !editing) { Icon(Icons.AutoMirrored.Rounded.Sort, null); Text(sort) }
+                Box(Modifier.weight(1f)) {
+                    TextButton(onClick = { sortMenu = true }, enabled = !editing) { Icon(Icons.AutoMirrored.Rounded.Sort, null); Text(sort, maxLines = 1) }
                     DropdownMenu(sortMenu, { sortMenu = false }) {
                         listOf("Recently added", "Custom order", "Title", "Artist").forEach { label ->
                             DropdownMenuItem(text = { Text(label) }, onClick = { chooseSort(label); sortMenu = false })
                         }
                     }
                 }
-                Spacer(Modifier.weight(1f))
+                TextButton(onClick = {
+                    editing = !editing
+                    query = ""
+                    chooseSort("Custom order")
+                }, enabled = editing || songs.isNotEmpty()) {
+                    Icon(if (editing) Icons.Rounded.Check else Icons.Rounded.Edit, null)
+                    Text(if (editing) "Done" else "Edit")
+                }
                 ActionIcon(Icons.AutoMirrored.Rounded.QueueMusic, "Add downloads to queue", enabled = visible.isNotEmpty()) {
                     vm.music.enqueueAll(visible.map { it.track() })
                 }

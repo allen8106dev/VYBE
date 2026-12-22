@@ -110,6 +110,9 @@ fun MuseApp(vm: MuseViewModel,onConnect: ()->Unit,onDisconnect: ()->Unit,onSwitc
             vm.play(tracks,tracks.indexOfFirst { it.id==track.id }.coerceAtLeast(0))
         }
     }
+    val likes = vm.favourites.collectAsStateWithLifecycle()
+    val current = vm.music.currentLibraryId.collectAsStateWithLifecycle()
+    CompositionLocalProvider(LocalTrackFlags provides remember(likes, current) { TrackFlags(likes, current) }) {
     Box(Modifier.fillMaxSize()) {
         BrowserEngineHost(engine)
             AnimatedContent(
@@ -171,7 +174,7 @@ fun MuseApp(vm: MuseViewModel,onConnect: ()->Unit,onDisconnect: ()->Unit,onSwitc
                 ) { destination ->
                 screenState.SaveableStateProvider(destination) {
                 when {
-                    destination=="home" -> HomeScreen(vm,{go("settings")},{query->if(query.isNotBlank())vm.search(query);go("search")},play,{options=it},{tab->if(tab=="Liked songs")go("liked") else go("library")},voiceSearch,::requestYoutubeConnection,{go("getting-started")})
+                    destination=="home" -> HomeScreen(vm,{go("settings")},{query->if(query.isNotBlank())vm.search(query);go("search")},play,{options=it},{tab->if(tab=="Liked songs")go("liked") else openDownloads(false)},voiceSearch,::requestYoutubeConnection,{go("getting-started")})
                     destination=="search" -> SearchScreen(vm,play,{options=it},{open("https://www.youtube.com/channel/$it")},{requestYoutubeConnection()},onVoice=voiceSearch)
                     destination=="library" -> LibraryScreen(vm,{go("playlist/${it.id}/${it.cloud}")},{go("liked")},::requestYoutubeConnection,::openDownloads,onSwitchAccount)
                     destination=="liked" -> LikedSongsScreen(vm,::back,{options=it})
@@ -192,6 +195,7 @@ fun MuseApp(vm: MuseViewModel,onConnect: ()->Unit,onDisconnect: ()->Unit,onSwitc
             }
         }
         }
+    }
     }
     options?.let { track -> SongActions(vm,track,{options=null},{adding=track;options=null}) { selected ->
         if(route=="search")play(selected)
@@ -216,7 +220,7 @@ fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play:
         }
     }
     var albumQuery by rememberSaveable { mutableStateOf<String?>(null) }
-    albumQuery?.let { AlbumBrowser(vm, it) { albumQuery = null } }
+    val feedState = rememberLazyListState()
     val recommendations by vm.music.recommendations.collectAsStateWithLifecycle()
     val queueActive by remember {
         BrowserPlaybackService.state.map { it.videoId.isNotBlank() }.distinctUntilChanged()
@@ -227,7 +231,11 @@ fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play:
         if(account.connected && !queueActive)
             vm.music.refreshRecommendations(recent.firstOrNull() ?: liked.firstOrNull())
     }
-    LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+    albumQuery?.let {
+        AlbumBrowser(vm, it, more) { albumQuery = null }
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize(),state=feedState,contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         item {
             Row(Modifier.fillMaxWidth().padding(bottom=20.dp),verticalAlignment=Alignment.CenterVertically) {
                 Image(
@@ -248,8 +256,8 @@ fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play:
         }
         item {
             Row(Modifier.fillMaxWidth().padding(top=12.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                CollectionTile("Liked songs","${liked.size} saved",Icons.Rounded.Favorite,Modifier.weight(1f)){library("Liked songs")}
-                CollectionTile("Your playlists","Made for your days",Icons.Rounded.LibraryMusic,Modifier.weight(1f)){library("Playlists")}
+                CollectionTile("Liked songs",songCount(liked.size),Icons.Rounded.Favorite,Modifier.weight(1f)){library("Liked songs")}
+                CollectionTile("Downloads",songCount(rememberDownloads().size),Icons.Rounded.Download,Modifier.weight(1f)){library("Downloads")}
             }
         }
         if(!account.connected)item {

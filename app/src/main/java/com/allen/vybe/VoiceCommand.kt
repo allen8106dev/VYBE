@@ -41,6 +41,8 @@ fun parseVoiceCommand(spoken: String): VoiceCommand {
         "home","go home","open home","homepage","go to homepage","go to home" -> VoiceCommand.Open("home")
         "open search","search music","find music" -> VoiceCommand.Open("search")
         "open library","my library","your library","show library" -> VoiceCommand.Open("library")
+        "downloads","open downloads","my downloads","offline music" -> VoiceCommand.Open("downloads")
+        "liked songs","open liked songs","my liked songs","favorites","favourites" -> VoiceCommand.Open("liked")
         "queue","open queue","show queue","what's next","up next" -> VoiceCommand.Open("queue")
         "open player","now playing","show player" -> VoiceCommand.Open("browser-player")
         "open settings","settings" -> VoiceCommand.Open("settings")

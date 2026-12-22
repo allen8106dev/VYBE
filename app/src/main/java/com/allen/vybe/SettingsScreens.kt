@@ -63,10 +63,10 @@ fun SettingsScreen(vm: MuseViewModel,back: ()->Unit,connect: ()->Unit,disconnect
         item{WakeVoiceSettings(vm::notify)}
         item{SettingsGroup {Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Rounded.AutoAwesome,null,tint=MaterialTheme.colorScheme.primary);Text("Hands-free listening",Modifier.padding(start=12.dp),fontWeight=FontWeight.Bold)}
-            Text("Try asking Gemini:",color=Muted)
-            Text("“Pause the music”\n“Resume”\n“Next song”",style=MaterialTheme.typography.bodyLarge)
-            Text("For song requests, tap the microphone in Search and say a title and artist. You can also hold the RiffPlum app icon and choose Voice search.",style=MaterialTheme.typography.bodySmall,color=Muted)
-            Text("Song requests through Gemini depend on Google recognizing and routing to this app.",style=MaterialTheme.typography.bodySmall,color=Muted)
+            Text("Google Assistant", style = MaterialTheme.typography.titleMedium)
+            Text("While music is playing, try Hey Google, pause the music or Hey Google, next song.")
+            Text("With RiffPlum App Actions enabled, try Hey Google, show downloads on RiffPlum. For US English, try Hey Google, open RiffPlum and run shuffle on.", style = MaterialTheme.typography.bodySmall, color = Muted)
+            Text("If Google does not route a request, tap the microphone in Search or hold the RiffPlum icon and choose Voice search.", style = MaterialTheme.typography.bodySmall, color = Muted)
         }}}
         item{SectionTitle("Storage & privacy")}
         item{SettingsGroup {

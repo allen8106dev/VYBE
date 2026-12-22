@@ -17,7 +17,7 @@ internal class OfflineMedia(private val row: Long, autoplay: Boolean) {
     fun open(resolver: ContentResolver, headers: Map<String, String>): WebResourceResponse {
         val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, row)
         val size = resolver.query(uri, arrayOf("_size", "relative_path", "mime_type"), null, null, null)?.use {
-            check(it.moveToFirst() && it.getString(1) == "Music/VYBE/" && it.getString(2) == "audio/mpeg")
+            check(it.moveToFirst() && it.getString(1) in setOf("Music/VYBE/", "Music/RiffPlum/") && it.getString(2) == "audio/mpeg")
             it.getLong(0)
         } ?: error("No file")
         val range = headers.entries.firstOrNull { it.key.equals("Range", true) }?.value

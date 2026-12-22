@@ -30,13 +30,17 @@ fun SearchScreen(vm: MuseViewModel,play: (Track)->Unit,add: (Track)->Unit,openCh
     val state by vm.search.collectAsStateWithLifecycle()
     val recent by vm.recentSearches.collectAsStateWithLifecycle()
     val account by vm.account.collectAsStateWithLifecycle()
-    var query by remember(state.query) {mutableStateOf(state.query)}
+    var query by rememberSaveable(state.query) {mutableStateOf(state.query)}
     var filter by rememberSaveable {mutableStateOf("Songs")}
     var searchFocused by remember {mutableStateOf(false)}
     var albumQuery by rememberSaveable { mutableStateOf<String?>(null) }
-    albumQuery?.let { AlbumBrowser(vm, it) { albumQuery = null } }
+    val feedState = rememberLazyListState()
     fun submit(){vm.search(query)}
-    LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+    albumQuery?.let {
+        AlbumBrowser(vm, it, add) { albumQuery = null }
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize(),state=feedState,contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         item {PageTitle("Search","A song, an artist, a whole new mood.")}
         item {
             OutlinedTextField(query,{value->query=value.take(200);vm.searchAsYouType(query)},Modifier.fillMaxWidth().onFocusChanged{searchFocused=it.isFocused},shape=RoundedCornerShape(18.dp),placeholder={Text("Search songs or artists")},leadingIcon={Icon(Icons.Rounded.Search,null)},trailingIcon={Row {
@@ -103,18 +107,19 @@ fun LibraryScreen(vm: MuseViewModel,onOpen: (MusicPlaylist)->Unit,onOpenLiked: (
                 Icon(Icons.Rounded.ExpandMore, "Switch Google account")
             }
         }
-        item { TextButton(onClick = { onDownloads(false) }) {
-            Icon(Icons.Rounded.Download, null)
-            Text("Downloads", Modifier.padding(start = 8.dp))
-        } }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                CollectionTile("Liked songs", songCount(liked.size), Icons.Rounded.Favorite, Modifier.weight(1f), onOpenLiked)
+                CollectionTile("Downloads", songCount(rememberDownloads().size), Icons.Rounded.Download, Modifier.weight(1f)) { onDownloads(false) }
+            }
+        }
         if (pending > 0) item {
             Text(progress ?: if (account.connected) "$pending playlists awaiting YouTube verification"
                 else "Connect YouTube to move $pending playlists. Originals stay until verified.", color = Muted)
         }
-        if(query.isBlank()||"liked songs".contains(query.trim(),true))item{LikedSongsLibraryRow(liked.size,onOpenLiked)}
-        item{OutlinedTextField(query,{query=it.take(150)},Modifier.fillMaxWidth().padding(vertical=8.dp),shape=RoundedCornerShape(18.dp),placeholder={Text("Search your library")},leadingIcon={Icon(Icons.Rounded.Search,null)},singleLine=true,trailingIcon={if(query.isNotBlank())ActionIcon(Icons.Rounded.Close,"Clear library search"){query=""}})}
-        item {Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Your playlists",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold);ActionIcon(Icons.Rounded.Add,"Add to your library"){addOptions=true};ActionIcon(Icons.AutoMirrored.Rounded.Sort,if(alphabetical)"Sort Z to A" else "Sort A to Z"){alphabetical=!alphabetical};if(account.connected)ActionIcon(Icons.Rounded.Refresh,"Refresh YouTube playlists",enabled=!account.loading,click=vm::refreshCloud)}}
-        if(lists.isEmpty()&&!account.loading)item{EmptyState(if(query.isBlank())"Make it a playlist" else "No matching playlists",if(query.isBlank())"Create a collection for your favourites, late nights or next road trip." else "Try a different playlist name.",Icons.AutoMirrored.Rounded.QueueMusic);Button(onClick={addOptions=true},modifier=Modifier.fillMaxWidth()){Text("Add to your library")}}
+        item{OutlinedTextField(query,{query=it.take(150)},Modifier.fillMaxWidth().padding(vertical=8.dp),shape=RoundedCornerShape(18.dp),placeholder={Text("Search playlists")},leadingIcon={Icon(Icons.Rounded.Search,null)},singleLine=true,trailingIcon={if(query.isNotBlank())ActionIcon(Icons.Rounded.Close,"Clear library search"){query=""}})}
+        item {Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Your playlists",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold);ActionIcon(Icons.AutoMirrored.Rounded.Sort,if(alphabetical)"Sort Z to A" else "Sort A to Z"){alphabetical=!alphabetical};if(account.connected)ActionIcon(Icons.Rounded.Refresh,"Refresh YouTube playlists",enabled=!account.loading,click=vm::refreshCloud)}}
+        if(lists.isEmpty()&&!account.loading)item{EmptyState(if(query.isBlank())"Make it a playlist" else "No matching playlists",if(query.isBlank())"Create a collection for your favourites, late nights or next road trip." else "Try a different playlist name.",Icons.AutoMirrored.Rounded.QueueMusic)}
         items(lists,key={"${it.cloud}-${it.id}"},contentType={"playlist"}){playlist->PlaylistRow(playlist,{onOpen(playlist)}){PlaylistOverflow(vm,playlist,{editingPlaylist=playlist},{deletingPlaylist=playlist})}}
         if(account.loading)item{LinearProgressIndicator(Modifier.fillMaxWidth())}
         account.error?.let{error->item{Text(error,color=MaterialTheme.colorScheme.error);TextButton(onClick=vm::refreshCloud){Text("Retry sync")}}}
@@ -132,22 +137,6 @@ fun LibraryScreen(vm: MuseViewModel,onOpen: (MusicPlaylist)->Unit,onOpenLiked: (
         }
     }},confirmButton={TextButton(onClick={addOptions=false}){Text("Done")}})
     if(newPlaylist && account.connected)NameDialog("New private YouTube playlist","",{newPlaylist=false}){name->vm.create(name);newPlaylist=false}
-}
-
-@Composable
-fun LikedSongsLibraryRow(count: Int,open: ()->Unit) {
-    Surface(onClick=open,shape=RoundedCornerShape(20.dp),color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically) {
-            Box(Modifier.size(60.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.primaryContainer),contentAlignment=Alignment.Center) {
-                Icon(Icons.Rounded.Favorite,null,Modifier.size(26.dp),tint=MaterialTheme.colorScheme.primary)
-            }
-            Column(Modifier.weight(1f).padding(horizontal=16.dp)) {
-                Text("Liked songs",fontWeight=FontWeight.SemiBold)
-                Text("${songCount(count)} saved",style=MaterialTheme.typography.bodySmall,color=Muted)
-            }
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight,null,tint=Muted)
-        }
-    }
 }
 
 @Composable
@@ -191,7 +180,7 @@ fun PlaylistScreen(vm: MuseViewModel,back: ()->Unit,play: (List<Track>,Int,Boole
         when(sort){"Title"->found.sortedBy{it.title.lowercase()};"Artist"->found.sortedBy{it.artist.lowercase()};else->found}
     }
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        item{PageTitle("Playlist",back=back,action={if(playlist!=null)PlaylistOverflow(vm,playlist,{details=true},{delete=true},{editing=!editing;query="";sort="Custom order"},addSongs)})}
+        item{PageTitle("Playlist",back=back,action={if(playlist!=null)PlaylistOverflow(vm,playlist,{details=true},{delete=true})})}
         if(playlist==null)item{if(state.loading)LinearProgressIndicator(Modifier.fillMaxWidth())else EmptyState("Playlist unavailable",state.error?:"Refresh your library and try again.")}
         else {
             item {

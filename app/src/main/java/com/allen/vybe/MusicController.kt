@@ -226,8 +226,10 @@ class MusicController(private val app: MuseApplication) {
             val selectedIndex=if(shuffle&&valid.size>1)0 else ordered.indexOfFirst { it.id==wanted }.coerceAtLeast(0)
             scope.launch { app.database.library().saveSongs(valid.map(SongEntity::from)) }
             withEngine { service ->
-                val queue = ordered.map { it.queueSong(downloaded) }
-                service.load(queue.map { it.id },selectedIndex,queue.map { it.title },queue.map { it.artist },queue.map { it.artistImage },stopAtEnd=stopAtEnd)
+                // Keep a late selection inside the service's 100-item queue.
+                val start = (selectedIndex - 99).coerceAtLeast(0)
+                val queue = ordered.subList(start, minOf(start + 100, ordered.size)).map { it.queueSong(downloaded) }
+                service.load(queue.map { it.id },selectedIndex - start,queue.map { it.title },queue.map { it.artist },queue.map { it.artistImage },stopAtEnd=stopAtEnd)
                 if(service.snapshot.shuffle!=shuffle)service.command("shuffle")
                 if(seed!=null&&service.snapshot.count<5) {
                     val version=service.queueVersion

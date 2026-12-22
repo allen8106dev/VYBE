@@ -100,7 +100,9 @@ fun RemoteArtwork(url: String, description: String, modifier: Modifier = Modifie
     val pixels = targetPixels.coerceIn(64, 1024)
     val cacheKey = "$url|$pixels"
     var bitmap by remember(cacheKey) { mutableStateOf(artworkCache.get(cacheKey)) }
-    LaunchedEffect(cacheKey) { bitmap = loadArtwork(url, pixels, cacheKey) }
+    if (bitmap == null && url.isNotBlank()) {
+        LaunchedEffect(cacheKey) { bitmap = loadArtwork(url, pixels, cacheKey) }
+    }
     if(bitmap != null) Image(bitmap!!.asImageBitmap(), description, modifier, contentScale = ContentScale.Crop)
     else Icon(Icons.Rounded.MusicNote, description, modifier.background(MaterialTheme.colorScheme.primaryContainer))
 }
@@ -120,4 +122,5 @@ internal fun trimThumbnailBars(bitmap: Bitmap): Bitmap {
     return Bitmap.createBitmap(bitmap,0,border,bitmap.width,bitmap.height-2*border)
 }
 
-fun youtubeArtwork(id: String) = if(id.matches(Regex("[A-Za-z0-9_-]{11}"))) "https://i.ytimg.com/vi/$id/hqdefault.jpg" else ""
+private val videoIdPattern = Regex("[A-Za-z0-9_-]{11}")
+fun youtubeArtwork(id: String) = if(videoIdPattern.matches(id)) "https://i.ytimg.com/vi/$id/hqdefault.jpg" else ""

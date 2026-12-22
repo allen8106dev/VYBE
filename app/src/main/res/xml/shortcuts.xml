@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+<shortcuts xmlns:app="http://schemas.android.com/apk/res-auto" xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut android:shortcutId="voice_search" android:enabled="true"
         android:icon="@drawable/ic_voice_search" android:shortcutShortLabel="@string/shortcut_voice">
         <intent android:action="com.allen.vybe.action.VOICE_SEARCH"
@@ -18,4 +18,55 @@
             <parameter android:name="thing.name" android:key="query" />
         </intent>
     </capability>
+    <capability android:name="actions.intent.OPEN_APP_FEATURE">
+        <intent android:action="com.allen.vybe.action.OPEN_FEATURE"
+            android:targetPackage="com.allen.vybe" android:targetClass="com.allen.vybe.MainActivity">
+            <parameter android:name="feature" android:key="feature" android:required="true" />
+        </intent>
+        <intent android:action="android.intent.action.MAIN"
+            android:targetPackage="com.allen.vybe" android:targetClass="com.allen.vybe.MainActivity" />
+    </capability>
+    <capability android:name="custom.actions.intent.MUSIC_COMMAND" app:queryPatterns="@array/music_commands">
+        <intent android:action="com.allen.vybe.action.MUSIC_COMMAND"
+            android:targetPackage="com.allen.vybe" android:targetClass="com.allen.vybe.MainActivity">
+            <parameter android:name="command" android:key="command" android:mimeType="https://schema.org/Text" />
+        </intent>
+    </capability>
+    <capability android:name="custom.actions.intent.PLAY_SONG" app:queryPatterns="@array/play_song">
+        <intent android:action="android.media.action.MEDIA_PLAY_FROM_SEARCH"
+            android:targetPackage="com.allen.vybe" android:targetClass="com.allen.vybe.MainActivity">
+            <parameter android:name="song" android:key="query" android:mimeType="https://schema.org/Text" />
+        </intent>
+    </capability>
+
+    <shortcut android:shortcutId="downloads">
+        <capability-binding android:key="actions.intent.OPEN_APP_FEATURE">
+            <parameter-binding android:key="feature" android:value="@array/feature_downloads" />
+        </capability-binding>
+    </shortcut>
+    <shortcut android:shortcutId="liked">
+        <capability-binding android:key="actions.intent.OPEN_APP_FEATURE">
+            <parameter-binding android:key="feature" android:value="@array/feature_liked" />
+        </capability-binding>
+    </shortcut>
+    <shortcut android:shortcutId="library">
+        <capability-binding android:key="actions.intent.OPEN_APP_FEATURE">
+            <parameter-binding android:key="feature" android:value="@array/feature_library" />
+        </capability-binding>
+    </shortcut>
+    <shortcut android:shortcutId="queue">
+        <capability-binding android:key="actions.intent.OPEN_APP_FEATURE">
+            <parameter-binding android:key="feature" android:value="@array/feature_queue" />
+        </capability-binding>
+    </shortcut>
+    <shortcut android:shortcutId="player">
+        <capability-binding android:key="actions.intent.OPEN_APP_FEATURE">
+            <parameter-binding android:key="feature" android:value="@array/feature_player" />
+        </capability-binding>
+    </shortcut>
+    <shortcut android:shortcutId="settings">
+        <capability-binding android:key="actions.intent.OPEN_APP_FEATURE">
+            <parameter-binding android:key="feature" android:value="@array/feature_settings" />
+        </capability-binding>
+    </shortcut>
 </shortcuts>

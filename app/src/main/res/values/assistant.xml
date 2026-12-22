@@ -1,0 +1,34 @@
+<resources>
+    <string-array name="music_commands">
+        <item>run $command</item>
+        <item>run command $command</item>
+    </string-array>
+    <string-array name="play_song">
+        <item>play $song</item>
+        <item>listen to $song</item>
+    </string-array>
+    <string-array name="feature_downloads">
+        <item>Downloads</item>
+        <item>Offline music</item>
+    </string-array>
+    <string-array name="feature_liked">
+        <item>Liked songs</item>
+        <item>Favorites</item>
+        <item>Favourites</item>
+    </string-array>
+    <string-array name="feature_library">
+        <item>Library</item>
+        <item>My library</item>
+    </string-array>
+    <string-array name="feature_queue">
+        <item>Queue</item>
+        <item>Up next</item>
+    </string-array>
+    <string-array name="feature_player">
+        <item>Player</item>
+        <item>Now playing</item>
+    </string-array>
+    <string-array name="feature_settings">
+        <item>Settings</item>
+    </string-array>
+</resources>

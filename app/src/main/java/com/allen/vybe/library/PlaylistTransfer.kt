@@ -48,19 +48,20 @@ suspend fun MuseApplication.migratePlaylists(progress: (String) -> Unit) = migra
         val expected = entries.map { it.trackId }
         progress("Moving playlist ${index + 1} of ${pending.size} to YouTube")
         val marker = "RiffPlum transfer ${source.id}"
+        val markers = setOf(marker, "VYBE transfer ${source.id}")
         val saved = checkpoints.getString(source.id, null)
         val owned = confirmed<List<com.allen.vybe.domain.MusicPlaylist>>({ lists ->
             saved == null || lists.any { it.id == saved }
         }) { youtube.playlists() }
         // Recover a successful create even if its HTTP response was lost.
-        val candidate = if (saved == null) owned.singleOrNull { it.description == marker }
+        val candidate = if (saved == null) owned.singleOrNull { it.description in markers }
             else checkNotNull(owned.find { it.id == saved }) { "Reconnect the original YouTube account to resume." }
         val id = if (candidate == null) {
-            check(owned.none { it.description == marker }) { "Multiple migration targets found. Local copy retained." }
+            check(owned.none { it.description in markers }) { "Multiple migration targets found. Local copy retained." }
             youtube.createPrivate(source.title, marker)
         } else {
             check(candidate.isPrivate && candidate.title == source.title &&
-                candidate.description in listOf(marker, source.description)) { "YouTube playlist changed. Local copy retained." }
+                candidate.description in (markers + source.description)) { "YouTube playlist changed. Local copy retained." }
             candidate.id
         }
         withContext(Dispatchers.IO) { check(checkpoints.edit().putString(source.id, id).commit()) }

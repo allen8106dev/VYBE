@@ -11,13 +11,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.distinctUntilChanged
 import com.allen.vybe.designsystem.*
 import com.allen.vybe.domain.*
 
 @Composable
-fun PlaylistOverflow(vm: MuseViewModel,playlist: MusicPlaylist,edit: ()->Unit,delete: ()->Unit,editSongs: (()->Unit)?=null,addSongs: (()->Unit)?=null) {
+fun PlaylistOverflow(vm: MuseViewModel,playlist: MusicPlaylist,edit: ()->Unit,delete: ()->Unit) {
     var expanded by remember{mutableStateOf(false)}
     val busy by vm.busy.collectAsStateWithLifecycle()
     val context=LocalContext.current
@@ -26,8 +24,6 @@ fun PlaylistOverflow(vm: MuseViewModel,playlist: MusicPlaylist,edit: ()->Unit,de
         DropdownMenu(expanded,{expanded=false}) {
             fun choose(action: ()->Unit){expanded=false;action()}
             DropdownMenuItem(text={Text("Edit playlist details")},onClick={choose(edit)},enabled=!busy)
-            if(editSongs!=null)DropdownMenuItem(text={Text("Edit songs and order")},onClick={choose(editSongs)},enabled=!busy)
-            if(addSongs!=null)DropdownMenuItem(text={Text("Add songs")},onClick={choose(addSongs)},enabled=!busy)
             DropdownMenuItem(text={Text("Add playlist to queue")},onClick={choose{vm.queuePlaylist(playlist)}},enabled=!busy)
             DropdownMenuItem(text={Text("Make a private YouTube copy")},onClick={choose{vm.duplicate(playlist)}},enabled=!busy)
             DropdownMenuItem(text={Text("Share playlist")},onClick={choose{vm.sharePlaylist(playlist){text->runCatching{context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text),"Share playlist"))}.onFailure{vm.notify("No app can share this playlist.")}}}},enabled=!busy)
@@ -63,15 +59,16 @@ fun DeletePlaylistDialog(vm: MuseViewModel,playlist: MusicPlaylist,dismiss: ()->
     }},confirmButton={TextButton(onClick={error=null;vm.delete(playlist,{dismiss();deleted()},{error=it})},enabled=!busy){Text("Delete",color=MaterialTheme.colorScheme.error)}},dismissButton={TextButton(onClick=dismiss,enabled=!busy){Text("Cancel")}})
 }
 
+// Share two lifecycle subscriptions across the list. Only rows whose flags change redraw.
+internal class TrackFlags(val likes: State<Set<String>>, val current: State<String?>)
+internal val LocalTrackFlags = staticCompositionLocalOf<TrackFlags?> { null }
+
 @Composable
 fun SavedTrackRow(vm: MuseViewModel,track: Track,play: ()->Unit,more: ()->Unit) {
-    val initiallyLiked = remember(vm, track.id) { track.id in vm.favourites.value }
-    val initiallyActive = remember(vm, track.id) { track.id == vm.music.currentLibraryId.value }
-    val liked by remember(vm, track.id) {
-        vm.favourites.map { track.id in it }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = initiallyLiked)
-    val active by remember(vm, track.id) {
-        vm.music.currentLibraryId.map { it == track.id }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = initiallyActive)
+    val flags = LocalTrackFlags.current
+    val liked = if (flags == null) track.id in vm.favourites.collectAsStateWithLifecycle().value
+        else remember(flags, track.id) { derivedStateOf { track.id in flags.likes.value } }.value
+    val active = if (flags == null) track.id == vm.music.currentLibraryId.collectAsStateWithLifecycle().value
+        else remember(flags, track.id) { derivedStateOf { track.id == flags.current.value } }.value
     TrackRow(track,play,more,if(track.available)({vm.like(track)})else null,liked,active)
 }

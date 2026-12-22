@@ -66,6 +66,26 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
     }
     private fun handleIntent(intent: Intent) {
+        when (intent.action) {
+            "com.allen.vybe.action.OPEN_FEATURE" -> {
+                val command = when (intent.getStringExtra("feature")) {
+                    "downloads" -> "open downloads"
+                    "liked" -> "open liked songs"
+                    "library" -> "open library"
+                    "queue" -> "open queue"
+                    "player" -> "open player"
+                    "settings" -> "open settings"
+                    else -> "go home"
+                }
+                model.music.handleVoice(command)
+                return
+            }
+            "com.allen.vybe.action.MUSIC_COMMAND" -> {
+                val command = intent.getStringExtra("command")?.trim()?.take(200).orEmpty()
+                if (command.isNotEmpty()) model.music.handleVoice(command)
+                return
+            }
+        }
         if(intent.action==ACTION_VOICE_SEARCH){incomingSearch++;incomingVoice++;return}
         if(intent.action==android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH||intent.action==Intent.ACTION_SEARCH){
             val query=intent.getStringExtra(android.app.SearchManager.QUERY)?.trim()?.take(200).orEmpty().ifBlank {

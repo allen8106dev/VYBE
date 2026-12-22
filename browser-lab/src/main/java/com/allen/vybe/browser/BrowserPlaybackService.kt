@@ -214,7 +214,7 @@ class BrowserPlaybackService : MediaBrowserService() {
         // Chromium owns the HTML audio sink and its AudioFocusDelegate. A second
         // AudioManager request here competes with that delegate during transitions.
         // The bridge sends transport commands; it does not acquire its own focus.
-        session = MediaSession(this, "VYBE browser laboratory").apply {
+        session = MediaSession(this, "RiffPlum browser laboratory").apply {
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() = command("play")
                 override fun onPlayFromSearch(query: String?, extras: Bundle?) { requestSearch(query,extras,true) }
@@ -449,7 +449,7 @@ class BrowserPlaybackService : MediaBrowserService() {
             "play" -> {
                 wantsPlayback = true
                 if (restorePosition != null) restorePlaying = true
-                if(queue.isEmpty()){reportError("Choose a song in VYBE to start listening.");return}
+                if(queue.isEmpty()){reportError("Choose a song in RiffPlum to start listening.");return}
                 session.isActive=true;startForeground(440,notification())
                 if(handledEnd && musicQueue.repeat!=2) {
                     if(musicQueue.next(true)){navigate();return}
@@ -473,7 +473,7 @@ class BrowserPlaybackService : MediaBrowserService() {
             listOf(extras?.getString("android.intent.extra.title"),extras?.getString("android.intent.extra.artist")).filterNotNull().joinToString(" ").take(200)
         }
         if(term.isBlank()){if(play)command("play");return}
-        searchRequest?.invoke(this,term,play) ?: reportError("Open VYBE to connect your music account.")
+        searchRequest?.invoke(this,term,play) ?: reportError("Open RiffPlum to connect your music account.")
     }
     private fun script(body: String) {
         // Fixed commands only; no data from pages or search titles is interpolated.
@@ -552,7 +552,7 @@ class BrowserPlaybackService : MediaBrowserService() {
         val next = snapshot
         val metadata = "${next.videoId}|${next.title}|${next.artist}|$duration"
         if(metadata != lastMetadata) { lastMetadata = metadata; session.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,next.title).putString(MediaMetadata.METADATA_KEY_ARTIST,next.artist).putString(MediaMetadata.METADATA_KEY_MEDIA_ID,next.videoId).putLong(MediaMetadata.METADATA_KEY_DURATION,duration).build()) }
-        if(next.songs!=lastQueue){lastQueue=next.songs;session.setQueue(next.songs.mapIndexed { n,s -> MediaSession.QueueItem(MediaDescription.Builder().setMediaId(s.id).setTitle(s.title).setSubtitle(s.artist).build(),n.toLong()) });session.setQueueTitle("VYBE queue")}
+        if(next.songs!=lastQueue){lastQueue=next.songs;session.setQueue(next.songs.mapIndexed { n,s -> MediaSession.QueueItem(MediaDescription.Builder().setMediaId(s.id).setTitle(s.title).setSubtitle(s.artist).build(),n.toLong()) });session.setQueueTitle("RiffPlum queue")}
         mutablePlayer.value = next
         val notificationKey = "$metadata|$state"
         if(notificationKey != lastNotification) { lastNotification = notificationKey; getSystemService(NotificationManager::class.java).notify(440, notification(next)) }
@@ -591,7 +591,7 @@ class BrowserPlaybackService : MediaBrowserService() {
         result.sendResult(if(parentId=="queue")musicQueue.songs.map { s -> MediaBrowser.MediaItem(MediaDescription.Builder().setMediaId(s.id).setTitle(s.title).setSubtitle(s.artist).build(),MediaBrowser.MediaItem.FLAG_PLAYABLE) }.toMutableList() else mutableListOf())
     }
     override fun dump(fd: java.io.FileDescriptor, writer: java.io.PrintWriter, args: Array<out String>) {
-        writer.println("VYBE browser proof: playing=$playing positionMs=$lastPosition observedAtMs=$observedAt queueIndex=$index queueSize=${queue.size}")
+        writer.println("RiffPlum browser proof: playing=$playing positionMs=$lastPosition observedAtMs=$observedAt queueIndex=$index queueSize=${queue.size}")
         writer.println(diagnostics)
     }
     override fun onDestroy() {

@@ -357,7 +357,7 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     fun saveAlbum(album: AlbumPlaylist, songs: List<Track>) = action {
-        publish(album.title.take(100), "YouTube playlist by ${album.publisher}", songs)
+        publish(album.title.take(100), "YouTube playlist by ${album.publisher}", QueueManager.playable(songs).distinctBy { it.id })
     }
     private val activeDownloads = MutableStateFlow(emptySet<String>())
     val downloading = activeDownloads.asStateFlow()

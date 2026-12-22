@@ -97,8 +97,7 @@ class YouTubeRepository(renew: suspend (String) -> String? = { null }) : MusicCa
     }
 
     suspend fun albumTracks(id: String) = withContext(Dispatchers.Default) {
-        val json = request("playlistItems", mapOf("part" to "snippet", "playlistId" to id, "maxResults" to "50"))
-        QueueManager.playable(json.optJSONArray("items").objects().map(::playlistTrack)).distinctBy { it.id }
+        all("playlistItems", mapOf("part" to "snippet", "playlistId" to id)).map(::playlistTrack)
     }
 
     private fun thumbnail(snippet: JSONObject): String? = snippet.optJSONObject("thumbnails")?.let {

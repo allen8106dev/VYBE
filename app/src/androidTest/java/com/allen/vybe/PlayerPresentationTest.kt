@@ -10,7 +10,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.allen.vybe.lyrics.LyricLine
-import com.allen.vybe.ui.theme.VYBETheme
+import com.allen.vybe.ui.theme.RiffPlumTheme
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -24,7 +24,7 @@ class PlayerPresentationTest {
         ActivityScenario.launch<MainActivity>(Intent(context,MainActivity::class.java)).use { scenario ->
         scenario.onActivity { activity -> activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);activity.setContent {
             var open by remember { mutableStateOf(true) }
-            VYBETheme {
+            RiffPlumTheme {
                 if(open)FullScreenLyrics("Local lyrics test","VYBE",(0..39).map { LyricLine(it*1000L,"Original test line $it") },"","Saved lyrics",3000){open=false}
             }
         } }
