@@ -136,6 +136,8 @@ fun MuseApp(vm: MuseViewModel,onConnect: ()->Unit,onDisconnect: ()->Unit,onSwitc
                 // Removing the bottom bar must not resize an entering artwork/lyrics screen.
                 Scaffold(snackbarHost={if(scene==route)SnackbarHost(snackbar)},bottomBar={
                     if(scene!="browser-player"&&scene!="queue"&&scene!="browser") Column {
+                        val downloading by vm.downloading.collectAsStateWithLifecycle()
+                        if (downloading.isNotEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
                         AnimatedVisibility(
                             visible=active,
                             enter=fadeIn(tween(if(reducedMotion)0 else 150))+slideInVertically(tween(if(reducedMotion)0 else 180,easing=FastOutSlowInEasing)){it/5},
@@ -165,11 +167,11 @@ fun MuseApp(vm: MuseViewModel,onConnect: ()->Unit,onDisconnect: ()->Unit,onSwitc
                 ) { destination ->
                 screenState.SaveableStateProvider(destination) {
                 when {
-                    destination=="home" -> HomeScreen(vm,{go("settings")},{query->if(query.isNotBlank())vm.search(query);go("search")},play,{options=it},{tab->if(tab=="Liked songs")go("liked") else go("library")},voiceSearch,::requestYoutubeConnection,{go("getting-started")})
+                    destination=="home" -> HomeScreen(vm,{go("settings")},{query->if(query.isNotBlank())vm.search(query);go("search")},play,{options=it},{tab->if(tab=="Liked songs")go("liked") else go("library")},voiceSearch,::requestYoutubeConnection,{go("getting-started")},onSwitchAccount)
                     destination=="search" -> SearchScreen(vm,play,{options=it},{open("https://www.youtube.com/channel/$it")},{requestYoutubeConnection()},onVoice=voiceSearch)
-                    destination=="library" -> LibraryScreen(vm,{go("playlist/${it.id}/${it.cloud}")},{go("liked")},::requestYoutubeConnection,::openDownloads)
+                    destination=="library" -> LibraryScreen(vm,{go("playlist/${it.id}/${it.cloud}")},{go("liked")},::requestYoutubeConnection,::openDownloads,onSwitchAccount)
                     destination=="liked" -> LikedSongsScreen(vm,::back,{options=it})
-                    destination=="downloads" -> DownloadsScreen(vm,::back,importAudioOnDownloads){importAudioOnDownloads=false}
+                    destination=="downloads" -> DownloadsScreen(vm,::back,{options=it},importAudioOnDownloads){importAudioOnDownloads=false}
                     destination=="getting-started" -> GettingStartedScreen(::back,::requestYoutubeConnection){openDownloads(true)}
                     destination.startsWith("playlist/") -> {
                         val parts=destination.split('/')
@@ -195,12 +197,12 @@ fun MuseApp(vm: MuseViewModel,onConnect: ()->Unit,onDisconnect: ()->Unit,onSwitc
         } else vm.play(listOf(selected))
     } }
     adding?.let { AddToPlaylistDialog(vm,it){adding=null} }
-    if(consent)AlertDialog(onDismissRequest={consent=false},title={Text("Connect YouTube")},text={Text("Choose the Google account you want to use. Google will ask you to approve playlist access; VYBE never sees your password. Your playlists stay in that YouTube account, while likes and imported audio stay on this device. YouTube music streams in the player. Offline audio comes from files you import or links shared by the creator.")},confirmButton={Button(onClick={consent=false;onConnect()}){Text("Choose Google account")}},dismissButton={TextButton(onClick={consent=false}){Text("Cancel")}})
+    if(consent)AlertDialog(onDismissRequest={consent=false},title={Text("Connect YouTube")},text={Text("Choose the Google account you want to use. Google will ask you to approve playlist access; VYBE never sees your password. Your playlists stay in that YouTube account, while likes and imported audio stay on this device. YouTube music streams in the player. Download MP3 sends the public video URL to ArgonFetch. Downloads and imports stay on this device.")},confirmButton={Button(onClick={consent=false;onConnect()}){Text("Choose Google account")}},dismissButton={TextButton(onClick={consent=false}){Text("Cancel")}})
 }
 
 
 @Composable
-fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play: (Track)->Unit,more: (Track)->Unit,library: (String)->Unit,voice: ()->Unit={},connect: ()->Unit=settings,guide: ()->Unit={}) {
+fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play: (Track)->Unit,more: (Track)->Unit,library: (String)->Unit,voice: ()->Unit={},connect: ()->Unit=settings,guide: ()->Unit={},switchAccount: ()->Unit=settings) {
     val recent by vm.recentSongs.collectAsStateWithLifecycle()
     val liked by vm.likedSongs.collectAsStateWithLifecycle()
     val account by vm.account.collectAsStateWithLifecycle()
@@ -215,7 +217,7 @@ fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play:
     val queueActive by remember {
         BrowserPlaybackService.state.map { it.videoId.isNotBlank() }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue=BrowserPlaybackService.latest.videoId.isNotBlank())
-    LaunchedEffect(account.connected, recent.firstOrNull()?.id, liked.firstOrNull()?.id, queueActive) {
+    LaunchedEffect(account.connected, account.name, recent.firstOrNull()?.id, liked.firstOrNull()?.id, queueActive) {
         // Give the user time to start playback, and don't start discovery traffic while a queue is active.
         delay(5000)
         if(account.connected && !queueActive)
@@ -227,6 +229,7 @@ fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play:
                 Text("VYBE",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Black)
                 ActionIcon(Icons.Rounded.Mic,"Voice assistant",click=voice)
                 ActionIcon(Icons.Rounded.HelpOutline,"Getting started",click=guide)
+                if (account.connected) ActionIcon(Icons.Rounded.AccountCircle, "Switch Google account", click = switchAccount)
                 ActionIcon(Icons.Rounded.Settings,"Settings",click=settings)
             }
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(listOf(Color(0xFF284D3A),Color(0xFF152B25)))).padding(26.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
@@ -333,12 +336,20 @@ fun CollectionTile(title: String,subtitle: String,icon: androidx.compose.ui.grap
 fun SongActions(vm: MuseViewModel,track: Track,dismiss: ()->Unit,playlist: ()->Unit,play: (Track)->Unit) {
     val liked by vm.favourites.collectAsStateWithLifecycle()
     val context=LocalContext.current
-    var exporting by remember { mutableStateOf(false) }
     val downloads = rememberDownloads()
-    val saved = downloads.firstOrNull { it.video == track.id }
-    if (exporting) {
-        Mp3Dialog(vm, track, dismiss = dismiss)
-        return
+    val downloading by vm.downloading.collectAsStateWithLifecycle()
+    val saved = downloads.firstOrNull { it.video == track.id || "offline:${it.row}" == track.id }
+    val imported = track.source == com.allen.vybe.domain.Source.DEVICE
+    var deleting by remember(track.id) { mutableStateOf(false) }
+    if (deleting && saved != null) {
+        AlertDialog(onDismissRequest = { deleting = false }, title = { Text("Delete downloaded file?") },
+            text = { Text(if (imported) "Delete ${saved.title}.mp3 and remove it from likes and playlists on this device?"
+                else "Delete ${saved.title}.mp3 from Music/VYBE? Your YouTube playlists stay unchanged.") },
+            confirmButton = { TextButton(onClick = {
+                vm.removeDownload(saved, vm.music.currentSongId.value == "offline:${saved.row}")
+                dismiss()
+            }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } })
     }
     ModalBottomSheet(onDismissRequest=dismiss) {
         LazyColumn(Modifier.padding(horizontal=20.dp).padding(bottom=28.dp)) { item {
@@ -348,12 +359,21 @@ fun SongActions(vm: MuseViewModel,track: Track,dismiss: ()->Unit,playlist: ()->U
             ActionRow(Icons.AutoMirrored.Rounded.QueueMusic,"Add to queue"){vm.music.enqueue(track);dismiss()}
             ActionRow(if(track.id in liked)Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,if(track.id in liked)"Remove from liked songs" else "Like song"){vm.like(track);dismiss()}
             ActionRow(Icons.AutoMirrored.Rounded.PlaylistAdd,"Add to playlist",playlist)
-            if (saved == null) ActionRow(Icons.Rounded.Download, "Download creator audio") { exporting = true }
-            else ActionRow(Icons.Rounded.DownloadDone, "Play downloaded song") {
+            if (track.id in downloading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else if (saved == null && !imported) ActionRow(Icons.Rounded.Download, "Download MP3") { vm.downloadMp3(track); dismiss() }
+            else if (saved != null) ActionRow(Icons.Rounded.DownloadDone, "Play downloaded song") {
                 vm.music.playDownloads(listOf(saved), 0)
                 dismiss()
             }
-            ActionRow(Icons.AutoMirrored.Rounded.OpenInNew, "Open in YouTube Music") {
+            if (saved != null) ActionRow(Icons.Rounded.DeleteOutline, "Remove download") { deleting = true }
+            if (imported && saved != null) ActionRow(Icons.Rounded.Share, "Share audio file") {
+                val uri = android.content.ContentUris.withAppendedId(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, saved.row)
+                val send = Intent(Intent.ACTION_SEND).setType("audio/mpeg").putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                context.startActivity(Intent.createChooser(send, "Share audio file"))
+                dismiss()
+            }
+            if (!imported) ActionRow(Icons.AutoMirrored.Rounded.OpenInNew, "Open in YouTube Music") {
                 val uri = "https://music.youtube.com/watch?v=${track.id}".toUri()
                 try {
                     context.startActivity(Intent(Intent.ACTION_VIEW, uri))
@@ -362,7 +382,7 @@ fun SongActions(vm: MuseViewModel,track: Track,dismiss: ()->Unit,playlist: ()->U
                 }
                 dismiss()
             }
-            ActionRow(Icons.Rounded.Share,"Share song"){
+            if (!imported) ActionRow(Icons.Rounded.Share,"Share song"){
                 context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,"${track.title}\nhttps://www.youtube.com/watch?v=${track.id}"),"Share song"));dismiss()
             }
         } }

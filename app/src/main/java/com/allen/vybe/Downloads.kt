@@ -8,16 +8,18 @@ import android.os.Looper
 import android.provider.MediaStore
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.background
+import com.allen.vybe.domain.Track
+import com.allen.vybe.browser.QueueSong
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -30,6 +32,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 data class DownloadedSong(val row: Long, val title: String, val artist: String, val video: String?, val size: Long)
+
+internal fun DownloadedSong.track() = Track(video ?: "offline:$row", title, artist)
+
+internal fun Context.libraryId(id: String): String {
+    if (!id.startsWith("offline:")) return id
+    val row = id.substringAfter(':')
+    return getSharedPreferences("download_metadata", 0).getString("video$row", null) ?: id
+}
+
+internal fun Context.libraryTrack(song: QueueSong) = song.copy(id = libraryId(song.id)).track()
 
 internal fun com.allen.vybe.domain.Track.queueSong(downloads: Map<String, DownloadedSong>) =
     downloads[id]?.let { saved ->
@@ -75,24 +87,40 @@ internal fun rememberDownloads(): List<DownloadedSong> {
 fun DownloadsScreen(
     vm: MuseViewModel,
     back: () -> Unit,
+    more: (Track) -> Unit,
     importAudioRequested: Boolean = false,
     onImportHandled: () -> Unit = {}
 ) {
     val songs = rememberDownloads()
-    val current by vm.music.currentSongId.collectAsStateWithLifecycle()
-    var remove by remember { mutableStateOf<DownloadedSong?>(null) }
     var importing by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
-    var sort by rememberSaveable { mutableStateOf("Recently added") }
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("download_order", 0) }
+    var order by remember { mutableStateOf(prefs.getString("rows", "").orEmpty().split(',').mapNotNull { it.toLongOrNull() }) }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var sort by rememberSaveable { mutableStateOf(prefs.getString("sort", null) ?: "Recently added") }
+    fun chooseSort(label: String) {
+        sort = label
+        prefs.edit().putString("sort", label).apply()
+    }
     var sortMenu by remember { mutableStateOf(false) }
-    val visible = remember(songs, query, sort) {
+    val visible = remember(songs, query, sort, order) {
         songs.filter { it.title.contains(query, true) || it.artist.contains(query, true) }.let { found ->
             when (sort) {
+                "Custom order" -> {
+                    val positions = order.withIndex().associate { it.value to it.index }
+                    found.sortedBy { positions[it.row] ?: Int.MAX_VALUE }
+                }
                 "Title" -> found.sortedBy { it.title.lowercase() }
                 "Artist" -> found.sortedBy { it.artist.lowercase() }
                 else -> found
             }
         }
+    }
+    fun move(from: Int, to: Int) {
+        if (from !in visible.indices || to !in visible.indices) return
+        order = visible.map { it.row }.toMutableList().apply { add(to, removeAt(from)) }
+        prefs.edit().putString("rows", order.joinToString(",")).apply()
     }
     LaunchedEffect(importAudioRequested) {
         if (importAudioRequested) {
@@ -112,10 +140,10 @@ fun DownloadsScreen(
                     Text("On this device", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                     Text("${songs.size} saved ${if (songs.size == 1) "track" else "tracks"} · Music/VYBE", color = Muted)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(onClick = { vm.music.playDownloads(songs, 0) }, enabled = songs.isNotEmpty()) {
+                        Button(onClick = { vm.music.playDownloads(visible, 0) }, enabled = visible.isNotEmpty()) {
                             Icon(Icons.Rounded.PlayArrow, null); Text("Play all")
                         }
-                        FilledTonalButton(onClick = { vm.music.playDownloads(songs, 0, shuffle = true) }, enabled = songs.isNotEmpty()) {
+                        FilledTonalButton(onClick = { vm.music.playDownloads(visible, 0, shuffle = true) }, enabled = visible.isNotEmpty()) {
                             Icon(Icons.Rounded.Shuffle, null); Text("Shuffle")
                         }
                     }
@@ -123,54 +151,51 @@ fun DownloadsScreen(
             }
         }
         item {
-            OutlinedTextField(query, { query = it.take(150) }, Modifier.fillMaxWidth(),
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = { importing = true }) { Icon(Icons.Rounded.Add, null); Text("Import audio") }
+                TextButton(onClick = {
+                    editing = !editing
+                    query = ""
+                    chooseSort("Custom order")
+                }, enabled = editing || songs.isNotEmpty()) {
+                    Icon(if (editing) Icons.Rounded.Check else Icons.Rounded.Edit, null)
+                    Text(if (editing) "Done editing" else "Edit songs")
+                }
+            }
+            if (!editing) OutlinedTextField(query, { query = it.take(150) }, Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp), placeholder = { Text("Find a download") },
                 leadingIcon = { Icon(Icons.Rounded.Search, null) }, singleLine = true,
                 trailingIcon = { if (query.isNotBlank()) ActionIcon(Icons.Rounded.Close, "Clear search") { query = "" } })
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box {
-                    TextButton(onClick = { sortMenu = true }) { Icon(Icons.Rounded.Sort, null); Text(sort) }
+                    TextButton(onClick = { sortMenu = true }, enabled = !editing) { Icon(Icons.AutoMirrored.Rounded.Sort, null); Text(sort) }
                     DropdownMenu(sortMenu, { sortMenu = false }) {
-                        listOf("Recently added", "Title", "Artist").forEach { label ->
-                            DropdownMenuItem(text = { Text(label) }, onClick = { sort = label; sortMenu = false })
+                        listOf("Recently added", "Custom order", "Title", "Artist").forEach { label ->
+                            DropdownMenuItem(text = { Text(label) }, onClick = { chooseSort(label); sortMenu = false })
                         }
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { importing = true }) { Icon(Icons.Rounded.Add, null); Text("Import audio") }
+                ActionIcon(Icons.AutoMirrored.Rounded.QueueMusic, "Add downloads to queue", enabled = visible.isNotEmpty()) {
+                    vm.music.enqueueAll(visible.map { it.track() })
+                }
             }
         }
         if (songs.isEmpty()) item {
-            EmptyState("Your offline library starts here", "Import an audio file from your device to listen without internet.", Icons.Rounded.LibraryMusic)
+            EmptyState("Your offline library starts here", "Choose Download MP3 from a song menu or import an audio file.", Icons.Rounded.LibraryMusic)
         } else if (visible.isEmpty()) item { EmptyState("No matching downloads", "Try another title or artist.", Icons.Rounded.Search) }
         itemsIndexed(visible, key = { _, song -> song.row }, contentType = { _, _ -> "download" }) { index, song ->
-            Surface(onClick = { vm.music.playDownloads(visible, index) }, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface) {
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(54.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                        if (song.video != null) RemoteArtwork(youtubeArtwork(song.video), "Cover for ${song.title}", Modifier.fillMaxSize(), 160)
-                        else Icon(Icons.Rounded.MusicNote, null, tint = MaterialTheme.colorScheme.primary)
-                    }
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text(song.title, maxLines = 1, fontWeight = FontWeight.SemiBold,
-                            color = if (current == "offline:${song.row}") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                        Text(song.artist, maxLines = 1, style = MaterialTheme.typography.bodySmall, color = Muted)
-                    }
-                    if (current == "offline:${song.row}") Icon(Icons.Rounded.GraphicEq, "Playing", tint = MaterialTheme.colorScheme.primary)
-                    ActionIcon(Icons.Rounded.DeleteOutline, "Remove ${song.title}") { remove = song }
+            val track = song.track()
+            Column {
+                SavedTrackRow(vm, track, { vm.music.playDownloads(visible, index) }, { more(track) })
+                if (editing) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    ActionIcon(Icons.Rounded.KeyboardArrowUp, "Move ${song.title} up", enabled = index > 0) { move(index, index - 1) }
+                    ActionIcon(Icons.Rounded.KeyboardArrowDown, "Move ${song.title} down", enabled = index < visible.lastIndex) { move(index, index + 1) }
                 }
             }
         }
     }
-    if (importing) Mp3Dialog(vm, null, importOnly = true) { importing = false }
-    remove?.let { song ->
-        AlertDialog(onDismissRequest = { remove = null }, title = { Text("Delete downloaded file?") },
-            text = { Text("Delete ${song.title}.mp3 from Music/VYBE? Your YouTube playlists stay unchanged.") },
-            confirmButton = { TextButton(onClick = {
-                vm.removeDownload(song, current == "offline:${song.row}")
-                remove = null
-            }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { remove = null }) { Text("Cancel") } })
-    }
+    if (importing) ImportAudioDialog(vm) { importing = false }
 }
 
 internal suspend fun Context.deleteDownload(song: DownloadedSong) = withContext(Dispatchers.IO) {

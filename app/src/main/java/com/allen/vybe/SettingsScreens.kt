@@ -32,7 +32,6 @@ fun SettingsScreen(vm: MuseViewModel,back: ()->Unit,connect: ()->Unit,disconnect
     val autoplay by vm.music.autoplay.collectAsStateWithLifecycle()
     var clear by rememberSaveable{mutableStateOf(false)}
     var signOut by rememberSaveable{mutableStateOf(false)}
-    var switch by rememberSaveable{mutableStateOf(false)}
     var timer by rememberSaveable{mutableStateOf(false)}
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         item{PageTitle("Settings","Make yourself at home.",back)}
@@ -42,12 +41,12 @@ fun SettingsScreen(vm: MuseViewModel,back: ()->Unit,connect: ()->Unit,disconnect
                 Column(Modifier.fillMaxWidth().padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Rounded.AccountCircle,null,Modifier.size(44.dp),tint=MaterialTheme.colorScheme.primary)
                     Text(if(account.connected)"You're connected" else "Your music, connected",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
-                    Text(if(account.connected)"Search YouTube and keep your playlists together." else "Connect YouTube to find songs and bring your playlists along.",color=Muted)
+                    Text(if(account.connected)account.name ?: "YouTube account connected" else "Connect YouTube to find songs and bring your playlists along.",color=Muted)
                     if(account.loading)LinearProgressIndicator(Modifier.fillMaxWidth())
                     account.error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
                     if(account.connected) {
-                        Button(onClick={switch=true},enabled=!account.loading){Text("Switch Google account")}
-                        OutlinedButton(onClick={signOut=true}){Text("Disconnect account")}
+                        Button(onClick=switchAccount){Text("Switch Google account")}
+                        OutlinedButton(onClick={signOut=true},enabled=!account.loading){Text("Disconnect account")}
                         Text("Your playlists stay with their YouTube account. Likes and audio files stay on this device.",style=MaterialTheme.typography.bodySmall,color=Muted)
                     }
                     else Button(onClick=connect,enabled=!account.loading){Text("Connect YouTube")}
@@ -74,7 +73,7 @@ fun SettingsScreen(vm: MuseViewModel,back: ()->Unit,connect: ()->Unit,disconnect
             ActionRow(Icons.Rounded.History,"Clear listening and search history"){clear=true}
             HorizontalDivider(Modifier.padding(horizontal=20.dp))
             ActionRow(Icons.Rounded.ManageAccounts,"Manage Google access"){open("https://myaccount.google.com/permissions")}
-            Text("Playlists live on YouTube. Likes and history stay on this phone. Google access tokens stay in memory.",Modifier.padding(20.dp),style=MaterialTheme.typography.bodySmall,color=Muted)
+            Text("Playlists live on YouTube. Likes and history stay on this phone. VYBE remembers your chosen account on this phone. Google access tokens stay in memory.",Modifier.padding(20.dp),style=MaterialTheme.typography.bodySmall,color=Muted)
         }}
         item{SectionTitle("About VYBE")}
         item{SettingsGroup {
@@ -85,7 +84,6 @@ fun SettingsScreen(vm: MuseViewModel,back: ()->Unit,connect: ()->Unit,disconnect
         item{Spacer(Modifier.height(12.dp))}
     }
     if(timer)SleepTimerDialog(sleepUntil,{timer=false}){minutes->engine?.sleep(minutes);if(engine==null)vm.notify("Start a song before setting a sleep timer.");timer=false}
-    if(switch)AlertDialog(onDismissRequest={switch=false},title={Text("Switch Google account?")},text={Text("VYBE will disconnect this YouTube account and open Google’s account chooser. Your playlists stay in YouTube; likes and audio files stay on this device.")},confirmButton={Button(onClick={switch=false;switchAccount()}){Text("Choose another account")}},dismissButton={TextButton(onClick={switch=false}){Text("Cancel")}})
     if(signOut)AlertDialog(onDismissRequest={signOut=false},title={Text("Disconnect YouTube?")},text={Text("Your playlists stay on YouTube. Likes stay on this phone. You can reconnect any time.")},confirmButton={TextButton(onClick={disconnect();signOut=false}){Text("Disconnect")}},dismissButton={TextButton(onClick={signOut=false}){Text("Cancel")}})
     if(clear)AlertDialog(onDismissRequest={clear=false},title={Text("Clear your history?")},text={Text("This removes listening history and recent searches from this phone. Likes and playlists stay saved.")},confirmButton={TextButton(onClick={vm.clearHistory();clear=false}){Text("Clear history")}},dismissButton={TextButton(onClick={clear=false}){Text("Cancel")}})
 }
@@ -110,8 +108,8 @@ fun GettingStartedScreen(back: () -> Unit, connect: () -> Unit, importAudio: () 
             Text("3. Keep your library",fontWeight=FontWeight.Bold)
             Text("Playlists are saved to the connected YouTube account. Likes and imported audio stay on this device.",color=Muted)
             HorizontalDivider(Modifier.padding(vertical=6.dp))
-            Text("4. Import audio",fontWeight=FontWeight.Bold)
-            Text("Use Your library + → Import audio to choose an audio file already on your device. Imported tracks play offline.",color=Muted)
+            Text("4. Listen offline",fontWeight=FontWeight.Bold)
+            Text("Choose Download MP3 from a song menu to save it to Music/VYBE. ArgonFetch receives the public video URL. Use Your library + → Import audio to choose an audio file already on your device. Imported tracks play offline.",color=Muted)
             OutlinedButton(onClick=importAudio){Icon(Icons.Rounded.FileOpen,null);Text("Import audio",Modifier.padding(start=8.dp))}
         } } }
         item { Text("If Google says VYBE is still in testing or unavailable, the app publisher needs to finish Google OAuth setup before broader sign-in works.",style=MaterialTheme.typography.bodySmall,color=Muted) }

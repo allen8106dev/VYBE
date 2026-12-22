@@ -86,16 +86,6 @@ class YouTubeRepository(renew: suspend (String) -> String? = { null }) : MusicCa
         }
         SearchPage(withChannelImages(tracks), channels, json.optString("nextPageToken").ifBlank { null })
     }
-    suspend fun creatorDownloads(videoId: String): List<String> = withContext(Dispatchers.Default) {
-        val video = request("videos", mapOf("part" to "snippet", "id" to videoId))
-            .optJSONArray("items")?.optJSONObject(0)
-        val description = video?.optJSONObject("snippet")?.optString("description").orEmpty()
-        Regex("""https://[^\s<>"']+""").findAll(description).map { it.value.trimEnd('.', ',', ')') }
-            .filter { link ->
-                runCatching { com.allen.vybe.mediaLink(link) }.isSuccess
-            }.distinct().take(8).toList()
-    }
-
     suspend fun albumPlaylists(term: String) = withContext(Dispatchers.Default) {
         val json = request("search", mapOf("part" to "snippet", "type" to "playlist",
             "q" to "${term.take(180)} album", "maxResults" to "12"))

@@ -38,7 +38,7 @@ class MusicQueue {
     }
     private fun shuffleUpcoming() { songs=songs.take(index+1)+songs.drop(index+1).shuffled() }
     fun add(song: QueueSong, next: Boolean = false) {
-        if(!(song.id=="fixture"||song.id.matches(Regex("[A-Za-z0-9_-]{11}"))))return
+        if(!(song.id.isOfflineSong()||song.id=="fixture"||song.id.matches(Regex("[A-Za-z0-9_-]{11}"))))return
         val currentId=current?.id
         if(song.id==currentId)return
         val without=songs.filterNot { it.id==song.id }

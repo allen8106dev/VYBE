@@ -1,5 +1,6 @@
 package com.allen.vybe
 
+import android.accounts.Account
 import android.app.Application
 import com.google.android.gms.auth.api.identity.*
 import com.google.android.gms.common.api.Scope
@@ -18,8 +19,16 @@ class MuseApplication : Application() {
         get() = accountPrefs.getBoolean("restore", true)
         set(value) { accountPrefs.edit().putBoolean("restore", value).apply() }
 
-    suspend fun googleGrant() = Identity.getAuthorizationClient(this).authorize(
-        AuthorizationRequest.builder().setRequestedScopes(
+    val selectedAccountName: String? get() = accountPrefs.getString("selected", null)
+
+    fun rememberAccount(name: String?) {
+        accountPrefs.edit().putString("selected", name).putBoolean("restore", true).apply()
+    }
+
+    suspend fun googleGrant(name: String? = selectedAccountName) = Identity.getAuthorizationClient(this).authorize(
+        AuthorizationRequest.builder().apply {
+            if (name != null) setAccount(Account(name, "com.google"))
+        }.setRequestedScopes(
             listOf(Scope("https://www.googleapis.com/auth/youtube.force-ssl"))
         ).build()
     ).await()

@@ -2,10 +2,10 @@ package com.allen.vybe.domain
 
 import kotlinx.coroutines.flow.Flow
 
-enum class Source { YOUTUBE }
+enum class Source { YOUTUBE, DEVICE }
 data class Track(
     val id: String, val title: String, val artist: String,
-    val source: Source = Source.YOUTUBE,
+    val source: Source = if (id.startsWith("offline:")) Source.DEVICE else Source.YOUTUBE,
     val mediaUri: String? = null, val artworkUri: String? = null,
     val palette: Int = 0, val itemId: String? = null,
     val available: Boolean = true, val channelId: String? = null, val artistArtworkUri: String? = null
@@ -44,6 +44,10 @@ data class PlaybackSnapshot(
 /** Validates operations; Media3 remains the single owner of queue state. */
 object QueueManager {
     fun canMove(from: Int, to: Int, size: Int) = from in 0 until size && to in 0 until size && from != to
+    fun libraryPlayable(track: Track) = track.available && when (track.source) {
+        Source.DEVICE -> track.id.matches(Regex("offline:[1-9][0-9]*")) && track.id.substringAfter(':').toLongOrNull() != null
+        Source.YOUTUBE -> track.id.matches(Regex("[A-Za-z0-9_-]{11}"))
+    }
     fun playable(tracks: List<Track>) = tracks.filter { it.source == Source.YOUTUBE && it.available && it.id.matches(Regex("[A-Za-z0-9_-]{11}")) }
 }
 fun validName(name: String): String = name.trim().also { require(it.isNotEmpty() && it.length <= 150) { "Use a name between 1 and 150 characters." } }

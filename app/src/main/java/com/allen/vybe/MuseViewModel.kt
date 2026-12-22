@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.*
 
  data class SearchState(val query: String = "", val loading: Boolean = false, val submitted: Boolean = false, val tracks: List<Track> = emptyList(), val channels: List<Channel> = emptyList(), val next: String? = null, val error: String? = null)
 data class PlaylistState(val playlist: MusicPlaylist? = null, val tracks: List<Track> = emptyList(), val loading: Boolean = false, val error: String? = null)
-data class AccountState(val connected: Boolean = false, val loading: Boolean = false, val error: String? = null)
+data class AccountState(val connected: Boolean = false, val loading: Boolean = false, val error: String? = null, val name: String? = null)
 
 class MuseViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as MuseApplication
@@ -36,23 +36,42 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
     private val mutableSearch = MutableStateFlow(SearchState()); val search = mutableSearch.asStateFlow()
     private val mutablePlaylist = MutableStateFlow(PlaylistState()); val selected = mutablePlaylist.asStateFlow()
     private val mutableAccount = MutableStateFlow(AccountState()); val account = mutableAccount.asStateFlow()
-    private val mutableCloud = MutableStateFlow<List<MusicPlaylist>>(emptyList()); val cloud = mutableCloud.asStateFlow()
+    private val imports = PlaylistImports(app)
+    private val mutableCloud = MutableStateFlow<List<MusicPlaylist>>(emptyList())
+    val cloud = combine(mutableCloud, imports.entries) { playlists, slots ->
+        playlists.map { it.copy(count = it.count + slots[it.id].orEmpty().size) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private suspend fun playlistTracks(id: String) = imports.merge(id, app.youtube.contents(id))
     private val mutableBusy = MutableStateFlow(false); val busy = mutableBusy.asStateFlow()
     private val mutableMessage = MutableStateFlow<String?>(null); val message = mutableMessage.asStateFlow()
     private val pendingAuthorization = MutableStateFlow<PendingIntent?>(null)
     val authorization = pendingAuthorization.asStateFlow()
     private var authorizationJob: Job? = null
     fun authorizationLaunched() { pendingAuthorization.value = null }
-    fun authorize() {
-        if (mutableAccount.value.loading) return
+    private var requestedAccount: String? = null
+
+    fun canChooseAccount(): Boolean {
+        if (requestedAccount != null) return false
+        if (mutableBusy.value || migration.value != null) {
+            notify("Please finish the playlist update before switching accounts.")
+            return false
+        }
+        return true
+    }
+
+    fun authorize(name: String) {
+        if (!canChooseAccount()) return
+        if (app.youtube.connected && name == app.selectedAccountName) return
+        requestedAccount = name
         authorizationJob?.cancel()
         authorizing()
         authorizationJob = viewModelScope.launch {
             try {
-                val result = app.googleGrant()
+                val result = app.googleGrant(name)
                 if (result.hasResolution()) {
                     pendingAuthorization.value = requireNotNull(result.pendingIntent)
-                } else connect(result.accessToken)
+                } else completeAuthorization(result.accessToken)
             } catch (e: Exception) { if (e is CancellationException) throw e; authFailed(e) }
         }
     }
@@ -66,15 +85,50 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
     private var operationJob: Job? = null
     fun clearMessage() { mutableMessage.value = null }
     fun notify(text: String) { mutableMessage.value = text }
-    fun authorizing() { mutableAccount.value = AccountState(loading = true) }
-    fun authFailed(cause: Throwable? = null) { mutableAccount.value = AccountState(error = authorizationErrorMessage((cause as? ApiException)?.statusCode)) }
-    fun connect(token: String?) {
+    fun authorizing() { mutableAccount.update { it.copy(loading = true, error = null) } }
+
+    fun authCancelled() {
+        requestedAccount = null
+        mutableAccount.update { it.copy(loading = false) }
+    }
+
+    fun authFailed(cause: Throwable? = null) {
+        requestedAccount = null
+        val message = authorizationErrorMessage((cause as? ApiException)?.statusCode)
+        mutableAccount.update { it.copy(loading = false, error = message) }
+        if (mutableAccount.value.connected) notify(message)
+    }
+
+    fun completeAuthorization(token: String?) {
+        val name = requestedAccount ?: return
+        requestedAccount = null
         if (token.isNullOrBlank()) { authFailed(); return }
+        connect(token, name)
+    }
+
+    private fun connect(token: String, name: String?) {
+        // Leave the previous session intact until Google grants access to the chosen account.
+        val switching = app.youtube.connected
+        if (switching) {
+            music.disconnect()
+            cloudJob?.cancel()
+            playlistJob?.cancel()
+            operationJob?.cancel()
+            mutableBusy.value = false
+            migration.value = null
+            mutableCloud.value = emptyList()
+            mutablePlaylist.value = PlaylistState()
+            mutableSearch.value = SearchState()
+        }
         searchGeneration++; searchJob?.cancel(); searchCache.clear()
-        app.restoreAccount = true
-        app.youtube.connect(token); mutableAccount.value = AccountState(connected = true); refreshCloud()
+        app.rememberAccount(name)
+        app.youtube.connect(token)
+        mutableAccount.value = AccountState(connected = true, name = name)
+        refreshCloud()
+        if (switching) notify("Switched to $name")
     }
     fun disconnect(): String? {
+        requestedAccount = null
         app.restoreAccount = false
         migration.value = null
         music.disconnect()
@@ -104,11 +158,11 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
         if (!app.youtube.connected) return
         if (migration.value != null) return
         cloudJob?.cancel(); cloudJob = viewModelScope.launch {
-            mutableAccount.value = AccountState(true, true)
+            mutableAccount.value = AccountState(true, true, name = app.selectedAccountName)
             try {
                 app.migratePlaylists { migration.value = it }
                 mutableCloud.value = app.youtube.playlists()
-                mutableAccount.value = AccountState(true)
+                mutableAccount.value = AccountState(true, name = app.selectedAccountName)
             }
             catch (e: Exception) { val message = error(e); mutableAccount.value = mutableAccount.value.copy(loading = false, error = message)
                 if (app.youtube.connected) {
@@ -189,7 +243,7 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val playlist = cached ?: app.youtube.playlists().find { it.id == id }
                 checkNotNull(playlist) { "This playlist is no longer available. Refresh your library." }
-                mutablePlaylist.value = PlaylistState(playlist, app.youtube.contents(id))
+                mutablePlaylist.value = PlaylistState(playlist, playlistTracks(id))
             } catch (e: Exception) {
                 val message = error(e)
                 mutablePlaylist.value = PlaylistState(cached, error = message)
@@ -207,12 +261,13 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
     }
     private suspend fun publish(title: String, description: String, songs: List<Track>) {
         check(app.youtube.connected) { "Connect YouTube in Settings first." }
-        require(songs.all { it.available && it.id.matches(Regex("[A-Za-z0-9_-]{11}")) }) {
+        require(songs.all { QueueManager.libraryPlayable(it) }) {
             "Remove unavailable tracks before copying this playlist."
         }
         val id = app.youtube.createPrivate(title, description)
         try {
-            songs.forEach { app.youtube.appendVideo(id, it.id) }
+            imports.save(id, songs.importSlots())
+            songs.filter { it.source == Source.YOUTUBE }.forEach { app.youtube.appendVideo(id, it.id) }
             notify("Private playlist created on YouTube.")
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -234,38 +289,65 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun delete(playlist: MusicPlaylist,onDeleted: ()->Unit={},onError: (String)->Unit={}) = action(onError) {
         app.youtube.delete(playlist.id)
+        imports.save(playlist.id, emptyList())
         if(mutablePlaylist.value.playlist?.let{it.id==playlist.id&&it.cloud==playlist.cloud}==true)mutablePlaylist.value=PlaylistState()
         if(playlist.cloud)refreshCloud()
         notify("Playlist deleted");onDeleted()
     }
     fun duplicate(playlist: MusicPlaylist) = action {
-        val tracks=app.youtube.contents(playlist.id)
+        val tracks=playlistTracks(playlist.id)
         publish(playlist.title.take(93) + " (copy)", playlist.description, tracks)
     }
     fun sharePlaylist(playlist: MusicPlaylist,share: (String)->Unit) = action {
         share("${playlist.title}\nhttps://www.youtube.com/playlist?list=${playlist.id}")
     }
     fun queuePlaylist(playlist: MusicPlaylist) = action {
-        music.enqueueAll(app.youtube.contents(playlist.id))
+        music.enqueueAll(playlistTracks(playlist.id))
     }
     fun add(playlist: MusicPlaylist, track: Track) = action {
-        app.youtube.add(playlist.id, track)
-        if (playlist.cloud) refreshCloud()
+        if (track.source == Source.DEVICE) {
+            val size = cloud.value.find { it.id == playlist.id }?.count ?: playlist.count
+            imports.add(playlist.id, track, size)
+        } else {
+            app.youtube.add(playlist.id, track)
+            if (playlist.cloud) refreshCloud()
+        }
         if (mutablePlaylist.value.playlist?.id == playlist.id) select(playlist.id)
         notify("Added to ${playlist.title}.")
     }
     fun remove(playlist: MusicPlaylist, track: Track) = action {
-        app.youtube.remove(playlist.id, track)
-        select(playlist.id); if (playlist.cloud) refreshCloud()
+        val tracks = mutablePlaylist.value.tracks.toMutableList()
+        check(mutablePlaylist.value.playlist?.id == playlist.id && tracks.remove(track))
+        if (track.source == Source.YOUTUBE) {
+            app.youtube.remove(playlist.id, track)
+            refreshCloud()
+        }
+        imports.save(playlist.id, tracks.importSlots())
+        mutablePlaylist.update { if (it.playlist?.id == playlist.id) it.copy(tracks = tracks) else it }
     }
     fun move(playlist: MusicPlaylist, track: Track, index: Int) = action {
-        app.youtube.move(playlist.id, track, index)
-        select(playlist.id)
+        val tracks = mutablePlaylist.value.tracks.toMutableList()
+        check(mutablePlaylist.value.playlist?.id == playlist.id && index in tracks.indices)
+        val old = tracks.indexOf(track)
+        check(old >= 0)
+        val oldCloudIndex = tracks.take(old).count { it.source == Source.YOUTUBE }
+        tracks.add(index, tracks.removeAt(old))
+        val newCloudIndex = tracks.take(index).count { it.source == Source.YOUTUBE }
+        if (track.source == Source.YOUTUBE && oldCloudIndex != newCloudIndex)
+            app.youtube.move(playlist.id, track, newCloudIndex)
+        imports.save(playlist.id, tracks.importSlots())
+        mutablePlaylist.update { if (it.playlist?.id == playlist.id) it.copy(tracks = tracks) else it }
     }
     fun removeDownload(song: DownloadedSong, playing: Boolean) {
         viewModelScope.launch {
             try {
                 app.deleteDownload(song)
+                if (song.video == null) {
+                    val id = song.track().id
+                    imports.forget(id)
+                    dao.unlike(id)
+                    mutablePlaylist.update { state -> state.copy(tracks = state.tracks.filterNot { it.id == id }) }
+                }
                 if (playing) music.command("stop")
                 notify("Download removed")
             } catch (e: CancellationException) { throw e }
@@ -275,7 +357,35 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
     fun saveAlbum(album: AlbumPlaylist, songs: List<Track>) = action {
         publish(album.title.take(100), "YouTube playlist by ${album.publisher}", songs)
     }
-    suspend fun creatorDownloads(id: String) = app.youtube.creatorDownloads(id)
+    private val activeDownloads = MutableStateFlow(emptySet<String>())
+    val downloading = activeDownloads.asStateFlow()
+
+    fun downloadMp3(track: Track) {
+        if (track.id in activeDownloads.value) {
+            notify("Already downloading " + track.title)
+            return
+        }
+        activeDownloads.value += track.id
+        viewModelScope.launch {
+            try {
+                if (app.downloads().any { it.video == track.id }) {
+                    notify("Already downloaded")
+                    return@launch
+                }
+                notify("Downloading " + track.title)
+                app.downloadVideoMp3(track.id, track.title, track.artist)
+                notify("Downloaded " + track.title)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                notify(error.message.takeIf { error is AudioImportFailure } ?: "Could not download " + track.title + ". Try again later.")
+            } catch (_: LinkageError) {
+                notify("MP3 encoding is unavailable on this device.")
+            } finally {
+                activeDownloads.value -= track.id
+            }
+        }
+    }
     suspend fun albums(term: String) = app.youtube.albumPlaylists(term)
     suspend fun albumTracks(id: String) = app.youtube.albumTracks(id)
     fun like(track: Track) {music.like(track)}
@@ -287,7 +397,7 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { music.requestedSearch.filterNotNull().collect { result ->
             if(result.loading){searchGeneration++;musicSearchGeneration=searchGeneration;searchJob?.cancel();lastLiveSearchAt=SystemClock.elapsedRealtime()}
             if(result.loading||musicSearchGeneration==searchGeneration)mutableSearch.value=result
-            if(app.youtube.connected&&!mutableAccount.value.connected)mutableAccount.value=AccountState(connected=true)
+            if(app.youtube.connected&&!mutableAccount.value.connected)mutableAccount.value=AccountState(connected=true, name = app.selectedAccountName)
         } }
         viewModelScope.launch {
             app.youtube.requiresConsent.collect { expired ->
@@ -302,12 +412,14 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
         if (app.youtube.connected) refreshCloud()
     }
     fun restoreOnStart() {
-        if (!app.restoreAccount || app.youtube.connected || mutableAccount.value.loading ||
+        if (requestedAccount != null || !app.restoreAccount || app.youtube.connected || mutableAccount.value.loading ||
             authorizationJob?.isActive == true || app.youtube.requiresConsent.value) return
         authorizationJob=viewModelScope.launch {
             try {
-                val result = app.googleGrant()
-                if (!app.youtube.connected && !result.hasResolution() && !result.accessToken.isNullOrBlank()) connect(result.accessToken)
+                val name = app.selectedAccountName
+                val result = app.googleGrant(name)
+                val token = result.accessToken
+                if (!app.youtube.connected && !result.hasResolution() && !token.isNullOrBlank()) connect(token, name)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { /* Settings allows manual retry if Play services is offline. */ }
         }

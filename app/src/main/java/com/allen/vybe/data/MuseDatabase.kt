@@ -3,13 +3,12 @@ package com.allen.vybe.data
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 import com.allen.vybe.domain.Track
-import com.allen.vybe.domain.Source
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Entity(tableName = "songs")
 data class SongEntity(@PrimaryKey val id: String, val title: String, val artist: String, val artwork: String?, val channelId: String?, val artistArtwork: String?) {
-    fun track() = Track(id, title, artist, Source.YOUTUBE, artworkUri = artwork, channelId = channelId, artistArtworkUri = artistArtwork)
+    fun track() = Track(id, title, artist, artworkUri = artwork, channelId = channelId, artistArtworkUri = artistArtwork)
     companion object { fun from(t: Track) = SongEntity(t.id,t.title,t.artist,t.artworkUri,t.channelId,t.artistArtworkUri) }
 }
 

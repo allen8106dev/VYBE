@@ -72,7 +72,7 @@ private suspend fun fetchFile(uri: URI, file: File, progress: (Int) -> Unit) {
     } finally { connection.disconnect() }
 }
 
-internal suspend fun Context.exportMp3(title: String, local: Uri?, remote: URI?, converted: Boolean = false, progress: (Int) -> Unit = {}): Uri = withContext(Dispatchers.IO) {
+internal suspend fun Context.exportMp3(title: String, local: Uri?, remote: URI?, converted: Boolean = false, videoId: String? = null, artist: String? = null, progress: (Int) -> Unit = {}): Uri = withContext(Dispatchers.IO) {
     val extractor = MediaExtractor()
     val temp = if (remote != null) File.createTempFile("export", ".media", cacheDir) else null
     try {
@@ -99,6 +99,8 @@ internal suspend fun Context.exportMp3(title: String, local: Uri?, remote: URI?,
             put(MediaStore.Audio.Media.IS_PENDING, 1)
         }
         val dest = checkNotNull(contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values))
+        val row = android.content.ContentUris.parseId(dest)
+        val metadata = getSharedPreferences("download_metadata", 0)
         try {
             checkNotNull(contentResolver.openOutputStream(dest)).buffered().use {
                 if (converted) {
@@ -107,11 +109,15 @@ internal suspend fun Context.exportMp3(title: String, local: Uri?, remote: URI?,
                 } else encodeAudio(extractor, extractor.getTrackFormat(index), it)
             }
             currentCoroutineContext().ensureActive()
+            // Associate the track before publishing the row to Downloads observers.
+            if (videoId != null) metadata.edit().putString("video$row", videoId)
+                .putString("artist$row", artist).apply()
             values.clear()
             values.put(MediaStore.Audio.Media.IS_PENDING, 0)
             check(contentResolver.update(dest, values, null, null) == 1)
             dest
         } catch (e: Throwable) {
+            if (videoId != null) metadata.edit().remove("video$row").remove("artist$row").apply()
             contentResolver.delete(dest, null, null)
             throw e
         }

@@ -1,5 +1,8 @@
 package com.allen.vybe
 
+import android.accounts.Account
+import android.accounts.AccountManager
+import com.google.android.gms.common.AccountPicker
 import android.os.Bundle
 import android.content.*
 import android.os.IBinder
@@ -27,10 +30,16 @@ class MainActivity : ComponentActivity() {
         model.play(tracks,index)
     }
     private val model by lazy { ViewModelProvider(this)[MuseViewModel::class.java] }
+    private val accountPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode != RESULT_OK) return@registerForActivityResult
+        val name = result.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
+        if (name.isNullOrBlank()) model.notify("Google could not identify that account. Please try again.")
+        else model.authorize(name)
+    }
     private val authorization = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        if (result.data == null) model.authFailed()
+        if (result.resultCode != RESULT_OK || result.data == null) model.authCancelled()
         else runCatching { Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(result.data) }
-            .onSuccess { model.connect(it.accessToken) }.onFailure { model.authFailed(it) }
+            .onSuccess { model.completeAuthorization(it.accessToken) }.onFailure { model.authFailed(it) }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,7 +47,7 @@ class MainActivity : ComponentActivity() {
         incomingSearch=savedInstanceState?.getInt("incomingSearch")?:0
         incomingVoice=savedInstanceState?.getInt("incomingVoice")?:0
         if(savedInstanceState==null)handleIntent(intent)
-        setContent { VYBETheme { MuseApp(model, onConnect = model::authorize, onDisconnect = ::disconnect, onSwitchAccount = ::switchAccount, incomingSearch = incomingSearch, incomingVoice = incomingVoice) } }
+        setContent { VYBETheme { MuseApp(model, onConnect = ::chooseAccount, onDisconnect = ::disconnect, onSwitchAccount = ::chooseAccount, incomingSearch = incomingSearch, incomingVoice = incomingVoice) } }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 model.restoreOnStart()
@@ -70,22 +79,28 @@ class MainActivity : ComponentActivity() {
     }
     companion object {const val ACTION_VOICE_SEARCH="com.allen.vybe.action.VOICE_SEARCH"}
     private fun disconnect() {
+        val account = model.account.value.name
         val token = model.disconnect()
         val client = Identity.getAuthorizationClient(this)
-        val request = RevokeAccessRequest.builder().setScopes(listOf(Scope("https://www.googleapis.com/auth/youtube.force-ssl"))).build()
+        val request = RevokeAccessRequest.builder().apply {
+            if (account != null) setAccount(Account(account, "com.google"))
+        }.setScopes(listOf(Scope("https://www.googleapis.com/auth/youtube.force-ssl"))).build()
         client.revokeAccess(request).addOnFailureListener(this) {
             if (token != null) client.clearToken(ClearTokenRequest.builder().setToken(token).build())
             model.notify("Disconnected in VYBE. Manage Google access in Settings if you also want to revoke the grant.")
         }
     }
-    private fun switchAccount() {
-        val token = model.disconnect()
-        val client = Identity.getAuthorizationClient(this)
-        val request = RevokeAccessRequest.builder().setScopes(listOf(Scope("https://www.googleapis.com/auth/youtube.force-ssl"))).build()
-        client.revokeAccess(request).addOnCompleteListener(this) { result ->
-            if (!result.isSuccessful && token != null) {
-                client.clearToken(ClearTokenRequest.builder().setToken(token).build()).addOnCompleteListener(this) { model.authorize() }
-            } else model.authorize()
+    private fun chooseAccount() {
+        if (!model.canChooseAccount()) return
+        val options = AccountPicker.AccountChooserOptions.Builder()
+            .setAllowableAccountsTypes(listOf("com.google"))
+            .setAlwaysShowAccountPicker(true)
+            .apply { model.account.value.name?.let { setSelectedAccount(Account(it, "com.google")) } }
+            .build()
+        try {
+            accountPicker.launch(AccountPicker.newChooseAccountIntent(options))
+        } catch (_: ActivityNotFoundException) {
+            model.notify("Google account picker unavailable. Check Google Play services.")
         }
     }
 }

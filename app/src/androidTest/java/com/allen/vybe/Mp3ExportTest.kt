@@ -11,6 +11,7 @@ import com.allen.vybe.browser.BrowserPlaybackService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import android.content.ContentUris
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import java.io.File
@@ -19,6 +20,40 @@ import java.nio.ByteOrder
 import kotlin.math.sin
 
 class Mp3ExportTest {
+    @Test fun prefersMp3AndKeepsSameVideoFallbacks() {
+        val info = org.json.JSONObject("""{
+            "type":"Media","mediaItems":[{"requestedUrl":"https://www.youtube.com/watch?v=YYUH0Chiiis",
+            "audio":{"renditions":[
+                {"key":"a","mimeType":"audio/webm","urlType":"Media"},
+                {"key":"b","mimeType":"audio/mp4","urlType":"Media"},
+                {"key":"a","mimeType":"audio/mpeg","urlType":"Media"}
+            ]}}]}""")
+        assertEquals(listOf("audio/mpeg", "audio/mp4", "audio/webm"),
+            audioSources(info, "YYUH0Chiiis").map { it.mime })
+        assertTrue(audioSources(info, "aqz-KE-bpKQ").isEmpty())
+    }
+
+    @Test fun onlineDownload() = runBlocking {
+        val id = InstrumentationRegistry.getArguments().getString("sampleId") ?: return@runBlocking
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val uri = if (InstrumentationRegistry.getArguments().getString("localEncode") == "yes") {
+            val sources = lookupAudio(id).filterNot { it.mp3 }
+            context.saveSongAudio(id, "VYBE download test", "Test artist", sources)
+        } else context.downloadVideoMp3(id, "VYBE download test", "Test artist")
+        try {
+            val song = context.downloads().single { it.row == ContentUris.parseId(uri) }
+            assertEquals(id, song.video)
+            assertTrue(song.size > 10000)
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(context, uri, null)
+                assertEquals("audio/mpeg", extractor.getTrackFormat(0).getString(MediaFormat.KEY_MIME))
+            } finally { extractor.release() }
+        } finally {
+            context.downloads().find { it.row == ContentUris.parseId(uri) }?.let { context.deleteDownload(it) }
+        }
+    }
+
     @Test fun savesPlayableMp3FromGeneratedWav() = runBlocking {
         val ins = InstrumentationRegistry.getInstrumentation()
         val context = ins.targetContext
@@ -48,7 +83,21 @@ class Mp3ExportTest {
                 println("MediaStore export verified")
                 run {
                     val music = (context.applicationContext as MuseApplication).music
-                    withContext(Dispatchers.Main) { music.playDownloads(listOf(song), 0) }
+                    val imported = song.track()
+                    val playlistId = "test-$row"
+                    val imports = PlaylistImports(context)
+                    try {
+                        music.like(imported, true)
+                        withTimeout(10000) { music.favourites.first { imported.id in it } }
+                        imports.add(playlistId, imported, 0)
+                        val restored = PlaylistImports(context).merge(playlistId, emptyList())
+                        assertEquals(listOf(imported), restored)
+                        withContext(Dispatchers.Main) { music.play(restored, stopAtEnd = true) }
+                    } finally {
+                        imports.forget(imported.id)
+                        music.like(imported, false)
+                        withTimeout(10000) { music.favourites.first { imported.id !in it } }
+                    }
                     try {
                         withTimeout(90000) {
                             while (!BrowserPlaybackService.latest.playing ||

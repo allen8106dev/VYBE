@@ -278,16 +278,16 @@ fun ConnectedBrowserPlayerScreen(engine: BrowserPlaybackService?, onBack: () -> 
     val player by BrowserPlaybackService.presentation.collectAsStateWithLifecycle(initialValue = BrowserPlaybackService.latest.presentation())
     val reducedMotion = vm?.reducedMotion?.collectAsStateWithLifecycle()?.value ?: false
     val likes=vm?.favourites?.collectAsStateWithLifecycle()?.value.orEmpty()
-    val song=player.songs.getOrNull(player.index)?.takeUnless { it.id.startsWith("offline:") }?.track()
-    BrowserPlayerScreen(engine,player,onBack,if (song == null) null else onMore,openQueue,player.videoId in likes,if(vm!=null&&song!=null)({vm.like(song)})else null,if(addToPlaylist!=null&&song!=null)({addToPlaylist(song)})else null,liveProgress=true,reducedMotion=reducedMotion)
+    val song=player.songs.getOrNull(player.index)?.let { vm?.music?.libraryTrack(it) ?: it.track() }
+    BrowserPlayerScreen(engine,player,onBack,if (song == null || onMore == null) null else { _ -> onMore(song) },openQueue,song?.id in likes,if(vm!=null&&song!=null)({vm.like(song)})else null,if(addToPlaylist!=null&&song!=null)({addToPlaylist(song)})else null,liveProgress=true,reducedMotion=reducedMotion)
 }
 
 @Composable
 fun ConnectedBrowserMiniPlayer(open: () -> Unit, control: (String) -> Unit,vm: MuseViewModel?=null) {
     val player by BrowserPlaybackService.presentation.collectAsStateWithLifecycle(initialValue = BrowserPlaybackService.latest.presentation())
     val likes=vm?.favourites?.collectAsStateWithLifecycle()?.value.orEmpty()
-    val song=player.songs.getOrNull(player.index)?.takeUnless { it.id.startsWith("offline:") }?.track()
-    BrowserMiniPlayer(player,open,control,player.videoId in likes,if(vm!=null&&song!=null)({vm.like(song)})else null,liveProgress=true)
+    val song=player.songs.getOrNull(player.index)?.let { vm?.music?.libraryTrack(it) ?: it.track() }
+    BrowserMiniPlayer(player,open,control,song?.id in likes,if(vm!=null&&song!=null)({vm.like(song)})else null,liveProgress=true)
 }
 
 @Composable

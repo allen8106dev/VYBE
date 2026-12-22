@@ -76,7 +76,7 @@ fun SearchScreen(vm: MuseViewModel,play: (Track)->Unit,add: (Track)->Unit,openCh
 }
 
 @Composable
-fun LibraryScreen(vm: MuseViewModel,onOpen: (MusicPlaylist)->Unit,onOpenLiked: ()->Unit,onConnect: ()->Unit,onDownloads: (Boolean)->Unit) {
+fun LibraryScreen(vm: MuseViewModel,onOpen: (MusicPlaylist)->Unit,onOpenLiked: ()->Unit,onConnect: ()->Unit,onDownloads: (Boolean)->Unit, switchAccount: ()->Unit = onConnect) {
     val pending by vm.pendingCount.collectAsStateWithLifecycle()
     val progress by vm.migrationProgress.collectAsStateWithLifecycle()
     val cloud by vm.cloud.collectAsStateWithLifecycle()
@@ -95,6 +95,14 @@ fun LibraryScreen(vm: MuseViewModel,onOpen: (MusicPlaylist)->Unit,onOpenLiked: (
     }
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         item {PageTitle("Your library","Keep the songs that stay with you.",action={FilledTonalIconButton(onClick={addOptions=true}){Icon(Icons.Rounded.Add,"Add to your library")}})}
+        if (account.connected) item {
+            TextButton(onClick = switchAccount, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Rounded.AccountCircle, null)
+                Text(account.name ?: "Switch Google account", Modifier.weight(1f).padding(horizontal = 10.dp),
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Icon(Icons.Rounded.ExpandMore, "Switch Google account")
+            }
+        }
         item { TextButton(onClick = { onDownloads(false) }) {
             Icon(Icons.Rounded.Download, null)
             Text("Downloads", Modifier.padding(start = 8.dp))
@@ -191,6 +199,8 @@ fun PlaylistScreen(vm: MuseViewModel,back: ()->Unit,play: (List<Track>,Int,Boole
                     Icon(Icons.AutoMirrored.Rounded.QueueMusic,null,Modifier.size(48.dp),tint=MaterialTheme.colorScheme.primary)
                     Text(playlist.title,style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold)
                     Text("${songCount(state.tracks.size)} - YouTube account",color=Muted)
+                    val localCount = state.tracks.count { it.source == com.allen.vybe.domain.Source.DEVICE }
+                    if (localCount > 0) Text("On this device only ? $localCount imported", color = Muted)
                     if(playlist.description.isNotBlank())Text(playlist.description,color=Muted,maxLines=3)
                     Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                         Button(onClick={play(songs,0,false)},enabled=songs.any{it.available}){Icon(Icons.Rounded.PlayArrow,null);Text("Play all")}
@@ -249,6 +259,9 @@ fun AddToPlaylistDialog(vm: MuseViewModel, track: Track, onDismiss: () -> Unit) 
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Add to playlist") }, text = {
         if (!account.connected) Text("Connect YouTube in Settings to save playlists.")
         else LazyColumn(Modifier.heightIn(max = 360.dp)) {
+            if (track.source == com.allen.vybe.domain.Source.DEVICE) item {
+                Text("This file will play in the playlist on this device only.", color = Muted)
+            }
             item {
                 TextButton(onClick = { creating = true }, enabled = !busy) {
                     Icon(Icons.Rounded.Add, null)

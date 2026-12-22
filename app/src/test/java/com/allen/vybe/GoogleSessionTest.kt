@@ -20,6 +20,23 @@ class GoogleSessionTest {
         assertEquals(1, calls)
     }
 
+    @Test fun switchingAccountsRejectsOldResponsesAndRenewals() = runBlocking {
+        val renewal = CompletableDeferred<String>()
+        val response = CompletableDeferred<String>()
+        val session = GoogleSession { renewal.await() }
+        session.connect("old")
+        val renewing = async { runCatching { session.request() } }
+        val reading = async { runCatching { session.execute({ false }) { response.await() } } }
+        yield()
+        session.connect("new")
+        response.complete("old playlists")
+        renewal.complete("old renewed")
+        assertTrue(renewing.await().isFailure)
+        assertTrue(reading.await().isFailure)
+        assertEquals("new", session.execute({ false }) { it })
+        assertFalse(session.requiresConsent.value)
+    }
+
     @Test fun disconnectDuringRenewalWins() = runBlocking {
         val gate = CompletableDeferred<String>()
         val session = GoogleSession { gate.await() }

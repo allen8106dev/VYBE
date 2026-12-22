@@ -32,7 +32,8 @@ A Web client would be required if adding backend authorization-code/offline acce
 4. Configure the required scope `https://www.googleapis.com/auth/youtube.force-ssl`. It permits playlist reads/writes; Google may require verification for broader distribution. Personal use does not waive API policies.
 5. Install on a device/emulator with Google Play services. Open Settings > Connect YouTube > read and accept the displayed data-use notice > choose an account and grant authorization.
 6. In Search choose YouTube and submit a query. Results open in YouTube/external browser. In Your library refresh cloud playlists; create a *private* test playlist, add/remove/reorder a video, rename, verify in YouTube, then delete the test playlist.
-7. Disconnect clears app memory and requests cached token removal. Use Manage or revoke Google access to revoke the Google-side grant. Reconnect obtains another token; HTTP401 invalidates app state and clears the invalid cached token before the next authorize call.
+7. Tap the account icon on Home to switch Google accounts. Cancelling the picker or consent keeps the active session. After selection VYBE uses that account for automatic renewal, including after restarting the app.
+8. Disconnect clears the session and requests revocation for the current account. Use Manage Google access to review grants. After an HTTP 401, VYBE clears the rejected token and tries to renew once.
 
 Tokens are memory-only, so reconnect after process death. No server or refresh token is used. Search consumes quota only on submit/load-more; mutations are never blindly retried. An interrupted insert can have succeeded remotely; refresh before retry. Muse rejects duplicate video IDs on add, but separately retains playlist-item IDs so existing duplicate entries can be removed independently. External concurrent edits can still race the duplicate check; server data is authoritative.
 

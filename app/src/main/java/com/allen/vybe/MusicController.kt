@@ -57,13 +57,15 @@ class MusicController(private val app: MuseApplication) {
     }
     private val mutableEngine=MutableStateFlow<BrowserPlaybackService?>(null)
     val engine=mutableEngine.asStateFlow()
+    val currentLibraryId=BrowserPlaybackService.state.map { it.videoId }.distinctUntilChanged().map { app.libraryId(it) }.stateIn(scope,SharingStarted.Eagerly,"")
     val currentSongId=BrowserPlaybackService.state.map{it.videoId}.distinctUntilChanged().stateIn(scope,SharingStarted.Eagerly,"")
     val favourites=app.database.library().favourites().map { rows->rows.map { it.trackId }.toSet() }.flowOn(Dispatchers.Default).stateIn(scope,SharingStarted.Eagerly,emptySet())
     private val recentTracks=app.database.library().recentSongs().map { rows->rows.map { it.track() } }.flowOn(Dispatchers.Default).stateIn(scope,SharingStarted.Eagerly,emptyList())
     private val likedTracks=app.database.library().likedSongs().map { rows->rows.map { it.track() } }.flowOn(Dispatchers.Default).stateIn(scope,SharingStarted.Eagerly,emptyList())
     private val likeLock=Mutex()
+    fun libraryTrack(song: QueueSong) = app.libraryTrack(song)
     fun like(track: Track,enabled: Boolean?=null) {
-        if(!track.available||!track.id.matches(Regex("[A-Za-z0-9_-]{11}")))return
+        if(!QueueManager.libraryPlayable(track))return
         scope.launch {
             try {likeLock.withLock {
                 val saved=app.database.withTransaction {
@@ -192,14 +194,14 @@ class MusicController(private val app: MuseApplication) {
         }
     }
     fun play(tracks: List<Track>,index: Int=0,shuffle: Boolean=false,stopAtEnd: Boolean=false) {
-        if(QueueManager.playable(tracks).isEmpty())return
+        if(tracks.filter(QueueManager::libraryPlayable).isEmpty())return
         playbackRequest?.cancel()
         playbackRequest=scope.launch {
             val downloaded = try {
                 app.downloads().mapNotNull { song -> song.video?.let { it to song } }.toMap()
             } catch(cancelled: CancellationException) { throw cancelled }
             catch(_: Exception) { emptyMap() }
-            val valid=QueueManager.playable(tracks).distinctBy { it.id }
+            val valid=tracks.filter(QueueManager::libraryPlayable).distinctBy { it.id }
             val fillGeneration=++queueFillGeneration
             queueFillSeedId=null
             recommendationsJob?.cancel()
@@ -207,7 +209,7 @@ class MusicController(private val app: MuseApplication) {
             continuationJob?.cancel();continuationRequest=null
             lastRecorded=""
             val wanted=tracks.getOrNull(index)?.id
-            val seed=valid.singleOrNull()?.takeUnless { stopAtEnd || it.id in downloaded }
+            val seed=valid.singleOrNull()?.takeUnless { stopAtEnd || it.id.isOfflineSong() || it.id in downloaded }
             val cachedSuggestions=if(seed!=null)RecommendationPolicy.select(mutableRecommendations.value.tracks,valid,4) else emptyList()
             val fallbackSlots=(4-cachedSuggestions.size).coerceAtLeast(0)
             val searchSuggestions=if(seed!=null)mutableRequestedSearch.value?.takeIf { result -> result.tracks.any { it.id==seed.id } }
@@ -283,7 +285,7 @@ class MusicController(private val app: MuseApplication) {
     }
     fun command(command: String) { withEngine { it.command(command) } }
     fun enqueueAll(tracks: List<Track>) {
-        val valid=QueueManager.playable(tracks).distinctBy{it.id}
+        val valid=tracks.filter(QueueManager::libraryPlayable).distinctBy{it.id}
         if(valid.isEmpty()){mutableMessage.value="No playable songs to add";return}
         scope.launch {
             app.database.library().saveSongs(valid.map(SongEntity::from))
@@ -312,7 +314,7 @@ class MusicController(private val app: MuseApplication) {
             mutableMessage.value="Start a song first, or say Play followed by a song and artist.";return null
         }
         when(request){
-            is VoiceCommand.Like -> service.snapshot.songs.getOrNull(service.snapshot.index)?.let{like(it.track(),request.enabled)}
+            is VoiceCommand.Like -> service.snapshot.songs.getOrNull(service.snapshot.index)?.let{like(app.libraryTrack(it),request.enabled)}
             is VoiceCommand.Transport -> {
                 if(request.action=="restart")service.seek(0) else service.command(request.action)
                 mutableMessage.value=when(request.action){"pause"->"Paused";"play"->"Resuming playback";"next"->"Next song";"previous"->"Previous song";"restart"->"Restarting song";else->"Playback stopped"}
@@ -359,7 +361,7 @@ class MusicController(private val app: MuseApplication) {
     }
 }
 
-fun QueueSong.track()=Track(id,title,artist,Source.YOUTUBE,artworkUri=youtubeArtwork(id),artistArtworkUri=artistImage.ifBlank { null })
+fun QueueSong.track()=Track(id,title,artist,artworkUri=youtubeArtwork(id),artistArtworkUri=artistImage.ifBlank { null })
 
 data class RecommendationState(val inspiration: String?=null, val tracks: List<Track> = emptyList(),val loading: Boolean=false,val message: String?=null)
 private data class AutoplaySeed(val id: String,val songs: List<QueueSong>,val index: Int,val repeat: Int,val playing: Boolean)

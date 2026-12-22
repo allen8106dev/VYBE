@@ -66,12 +66,12 @@ fun DeletePlaylistDialog(vm: MuseViewModel,playlist: MusicPlaylist,dismiss: ()->
 @Composable
 fun SavedTrackRow(vm: MuseViewModel,track: Track,play: ()->Unit,more: ()->Unit) {
     val initiallyLiked = remember(vm, track.id) { track.id in vm.favourites.value }
-    val initiallyActive = remember(vm, track.id) { track.id == vm.music.currentSongId.value }
+    val initiallyActive = remember(vm, track.id) { track.id == vm.music.currentLibraryId.value }
     val liked by remember(vm, track.id) {
         vm.favourites.map { track.id in it }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = initiallyLiked)
     val active by remember(vm, track.id) {
-        vm.music.currentSongId.map { it == track.id }.distinctUntilChanged()
+        vm.music.currentLibraryId.map { it == track.id }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = initiallyActive)
     TrackRow(track,play,more,if(track.available)({vm.like(track)})else null,liked,active)
 }
