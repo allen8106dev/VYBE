@@ -48,12 +48,14 @@ fun SearchScreen(vm: MuseViewModel,play: (Track)->Unit,add: (Track)->Unit,openCh
                 ActionIcon(Icons.AutoMirrored.Rounded.ArrowForward,"Submit search",enabled=query.isNotBlank(),click=::submit)
             }},singleLine=true,keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),keyboardActions=KeyboardActions(onSearch={submit()}))
             if (account.connected && query.isNotBlank()) {
-                TextButton(onClick = { albumQuery = query.trim() }) {
-                    Icon(Icons.Rounded.Album, null)
-                    Text("Find album playlists", Modifier.padding(start = 8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Songs", "Albums", "Channels").forEach { name ->
+                        FilterChip(filter == name, {
+                            if (name == "Albums") albumQuery = query.trim() else filter = name
+                        }, label = { Text(name) })
+                    }
                 }
             }
-            if(state.submitted||state.tracks.isNotEmpty()||state.channels.isNotEmpty())Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf("Songs","Channels").forEach {name->FilterChip(filter==name,{filter=name},label={Text(name)})}}
         }
         if(!account.connected)item {
             Card(onClick=onAccount,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)) {Column(Modifier.fillMaxWidth().padding(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text("Connect YouTube to search",fontWeight=FontWeight.Bold);Text("Choose your Google account, allow access, and search for songs and artists.",color=Muted);Text("Choose Google account",color=MaterialTheme.colorScheme.primary)}}
@@ -99,14 +101,7 @@ fun LibraryScreen(vm: MuseViewModel,onOpen: (MusicPlaylist)->Unit,onOpenLiked: (
     }
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         item {PageTitle("Your library","Keep the songs that stay with you.",action={FilledTonalIconButton(onClick={addOptions=true}){Icon(Icons.Rounded.Add,"Add to your library")}})}
-        if (account.connected) item {
-            TextButton(onClick = switchAccount, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Rounded.AccountCircle, null)
-                Text(account.name ?: "Switch Google account", Modifier.weight(1f).padding(horizontal = 10.dp),
-                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Icon(Icons.Rounded.ExpandMore, "Switch Google account")
-            }
-        }
+        if (account.connected) item { AccountSwitcher(account, switchAccount) }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 CollectionTile("Liked songs", songCount(liked.size), Icons.Rounded.Favorite, Modifier.weight(1f), onOpenLiked)
@@ -264,4 +259,17 @@ fun AddToPlaylistDialog(vm: MuseViewModel, track: Track, onDismiss: () -> Unit) 
             }
         }
     }, confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } })
+}
+
+@Composable
+fun AccountSwitcher(account: AccountState, switch: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = switch).padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.AccountCircle, null, tint = MaterialTheme.colorScheme.secondary)
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+            Text("Signed in as", style = MaterialTheme.typography.labelSmall, color = Muted)
+            Text(account.name ?: "Choose your Google account", style = MaterialTheme.typography.bodyMedium)
+        }
+        Icon(Icons.Rounded.ExpandMore, "Switch Google account")
+    }
 }

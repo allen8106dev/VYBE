@@ -24,7 +24,7 @@ class VoiceSearchTest {
         fun stage(name: String){java.io.File(ctx.filesDir,"voice-test-stage.txt").writeText(name)}
         val requests=AtomicInteger(0)
         var response=Instrumentation.ActivityResult(Activity.RESULT_OK,
-            Intent().putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS,arrayListOf("Imagine Dragons Believer")))
+            Intent().putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS,arrayListOf("Play Imagine Dragons Believer")))
         val monitor=object: Instrumentation.ActivityMonitor() {
             override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
                 if(intent.action!=RecognizerIntent.ACTION_RECOGNIZE_SPEECH)return null

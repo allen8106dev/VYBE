@@ -1,0 +1,11 @@
+Offline multilingual speech recognition
+
+whisper.cpp v1.9.6 (MIT, see whisper.cpp-MIT.txt)
+https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.6
+The native source archive contains upstream CMakeLists.txt, LICENSE, cmake,
+include, src and ggml. Build the CPU implementation using CMakeLists.txt.
+
+Whisper multilingual models (MIT, see Whisper-MIT.txt)
+https://github.com/openai/whisper
+Quantized weights from https://huggingface.co/ggerganov/whisper.cpp
+Base Q5_1 is bundled. Small Q5_1 is an optional download.

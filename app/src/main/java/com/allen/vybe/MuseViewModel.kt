@@ -36,7 +36,7 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
     private val mutableSearch = MutableStateFlow(SearchState()); val search = mutableSearch.asStateFlow()
     private val mutablePlaylist = MutableStateFlow(PlaylistState()); val selected = mutablePlaylist.asStateFlow()
     private val mutableAccount = MutableStateFlow(AccountState()); val account = mutableAccount.asStateFlow()
-    private val imports = PlaylistImports(app)
+    private val imports = app.imports
     private val mutableCloud = MutableStateFlow<List<MusicPlaylist>>(emptyList())
     val cloud = combine(mutableCloud, imports.entries) { playlists, slots ->
         playlists.map { it.copy(count = it.count + slots[it.id].orEmpty().size) }
@@ -62,7 +62,11 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
 
     fun authorize(name: String) {
         if (!canChooseAccount()) return
-        if (app.youtube.connected && name == app.selectedAccountName) return
+        if (app.youtube.connected && name == app.selectedAccountName) {
+            mutableAccount.update { it.copy(connected = true, name = name) }
+            notify("Already signed in as $name")
+            return
+        }
         requestedAccount = name
         authorizationJob?.cancel()
         authorizing()
@@ -129,7 +133,7 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun disconnect(): String? {
         requestedAccount = null
-        app.restoreAccount = false
+        app.rememberAccount(null)
         migration.value = null
         music.disconnect()
         authorizationJob?.cancel(); pendingAuthorization.value = null
@@ -161,7 +165,7 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
             mutableAccount.value = AccountState(true, true, name = app.selectedAccountName)
             try {
                 app.migratePlaylists { migration.value = it }
-                mutableCloud.value = app.youtube.playlists()
+                mutableCloud.value = app.youtube.playlists().also(music.voiceLibrary::update)
                 mutableAccount.value = AccountState(true, name = app.selectedAccountName)
             }
             catch (e: Exception) { val message = error(e); mutableAccount.value = mutableAccount.value.copy(loading = false, error = message)
@@ -245,7 +249,7 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val playlist = cached ?: app.youtube.playlists().find { it.id == id }
                 checkNotNull(playlist) { "This playlist is no longer available. Refresh your library." }
-                mutablePlaylist.value = PlaylistState(playlist, playlistTracks(id))
+                mutablePlaylist.value = PlaylistState(playlist, playlistTracks(id).also { music.voiceLibrary.remember(id, it) })
             } catch (e: Exception) {
                 val message = error(e)
                 mutablePlaylist.value = PlaylistState(cached, error = message)
@@ -310,6 +314,7 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
         if (track.source == Source.DEVICE) {
             val size = cloud.value.find { it.id == playlist.id }?.count ?: playlist.count
             imports.add(playlist.id, track, size)
+            music.voiceLibrary.clear()
         } else {
             app.youtube.add(playlist.id, track)
             if (playlist.cloud) refreshCloud()
@@ -325,6 +330,7 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
             refreshCloud()
         }
         imports.save(playlist.id, tracks.importSlots())
+        music.voiceLibrary.remember(playlist.id, tracks)
         mutablePlaylist.update { if (it.playlist?.id == playlist.id) it.copy(tracks = tracks) else it }
     }
     fun move(playlist: MusicPlaylist, track: Track, index: Int) = action {
@@ -338,6 +344,7 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
         if (track.source == Source.YOUTUBE && oldCloudIndex != newCloudIndex)
             app.youtube.move(playlist.id, track, newCloudIndex)
         imports.save(playlist.id, tracks.importSlots())
+        music.voiceLibrary.remember(playlist.id, tracks)
         mutablePlaylist.update { if (it.playlist?.id == playlist.id) it.copy(tracks = tracks) else it }
     }
     fun removeDownload(song: DownloadedSong, playing: Boolean) {
@@ -347,6 +354,7 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
                 if (song.video == null) {
                     val id = song.track().id
                     imports.forget(id)
+                    music.voiceLibrary.clear()
                     dao.unlike(id)
                     mutablePlaylist.update { state -> state.copy(tracks = state.tracks.filterNot { it.id == id }) }
                 }
@@ -399,11 +407,12 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { music.requestedSearch.filterNotNull().collect { result ->
             if(result.loading){searchGeneration++;musicSearchGeneration=searchGeneration;searchJob?.cancel();lastLiveSearchAt=SystemClock.elapsedRealtime()}
             if(result.loading||musicSearchGeneration==searchGeneration)mutableSearch.value=result
-            if(app.youtube.connected&&!mutableAccount.value.connected)mutableAccount.value=AccountState(connected=true, name = app.selectedAccountName)
+            if (app.youtube.connected && !mutableAccount.value.connected) refreshCloud()
         } }
         viewModelScope.launch {
             app.youtube.requiresConsent.collect { expired ->
                 if (expired && !app.youtube.connected) {
+                    music.voiceLibrary.clear()
                     mutableAccount.value = AccountState(error = "Google needs you to reconnect YouTube.")
                     mutableCloud.value = emptyList()
                     searchCache.clear()
@@ -418,7 +427,7 @@ class MuseViewModel(application: Application) : AndroidViewModel(application) {
             authorizationJob?.isActive == true || app.youtube.requiresConsent.value) return
         authorizationJob=viewModelScope.launch {
             try {
-                val name = app.selectedAccountName
+                val name = app.selectedAccountName ?: return@launch
                 val result = app.googleGrant(name)
                 val token = result.accessToken
                 if (!app.youtube.connected && !result.hasResolution() && !token.isNullOrBlank()) connect(token, name)

@@ -104,11 +104,22 @@ class YouTubeRepository(renew: suspend (String) -> String? = { null }) : MusicCa
         (it.optJSONObject("high") ?: it.optJSONObject("medium") ?: it.optJSONObject("default"))?.optString("url")?.takeIf { url -> url.startsWith("https://") }
     }
     suspend fun recommendations(seed: Track?): List<Track> = withContext(Dispatchers.Default) {
-        val json=if(seed==null)request("videos",mapOf("part" to "snippet,contentDetails,status","chart" to "mostPopular","videoCategoryId" to "10","maxResults" to "20"))
+        musicVideos(seed?.let(RecommendationPolicy::query))
+    }
+
+    // Voice playback shares discovery's music, duration and livestream checks.
+    // Manual search still includes channels and videos of any category.
+    suspend fun voiceSongs(query: String) = withContext(Dispatchers.Default) {
+        require(query.isNotBlank())
+        musicVideos(query.take(200))
+    }
+
+    private suspend fun musicVideos(query: String?): List<Track> {
+        val json=if(query==null)request("videos",mapOf("part" to "snippet,contentDetails,status","chart" to "mostPopular","videoCategoryId" to "10","maxResults" to "20"))
         else {
-            val found=request("search",mapOf("part" to "snippet","q" to RecommendationPolicy.query(seed),"type" to "video","videoCategoryId" to "10","videoEmbeddable" to "true","maxResults" to "20"))
+            val found=request("search",mapOf("part" to "snippet","q" to query,"type" to "video","videoCategoryId" to "10","videoEmbeddable" to "true","maxResults" to "20"))
             val ids=found.optJSONArray("items").objects().mapNotNull { it.optJSONObject("id")?.optString("videoId") }.filter { it.matches(Regex("[A-Za-z0-9_-]{11}")) }
-            if(ids.isEmpty())return@withContext emptyList()
+            if(ids.isEmpty())return emptyList()
             request("videos",mapOf("part" to "snippet,contentDetails,status","id" to ids.joinToString(",")))
         }
         val tracks=json.optJSONArray("items").objects().mapNotNull { item ->
@@ -119,7 +130,7 @@ class YouTubeRepository(renew: suspend (String) -> String? = { null }) : MusicCa
             if(seconds !in 60..900 || snippet.optString("liveBroadcastContent","none")!="none" || item.optJSONObject("status")?.optBoolean("embeddable")!=true)return@mapNotNull null
             Track(id,clean(snippet.optString("title")),clean(snippet.optString("channelTitle")),artworkUri=thumbnail(snippet),channelId=snippet.optString("channelId"))
         }
-        tracks.distinctBy { it.id }.take(20)
+        return tracks.distinctBy { it.id }.take(20)
     }
     private suspend fun withChannelImages(tracks: List<Track>): List<Track> {
         val images = mutableMapOf<String, String?>()

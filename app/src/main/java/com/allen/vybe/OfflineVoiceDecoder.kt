@@ -11,10 +11,42 @@ data class VoiceTranscript(val final: Boolean,val text: String)
 class OfflineVoiceDecoder(model: Model,private val onResult: (String,String,String)->Unit={_,_,_->}): AutoCloseable {
     private val speech=Recognizer(model,16000f).apply{setWords(true)}
     private val controls=Recognizer(model,16000f,grammar()).apply{setWords(true);setPartialWords(true)}
+    // Only the restricted recognizer runs while idle. Replay the onset into
+    // the open decoder when the grammar detects a possible wake phrase.
+    private val preroll = VoiceAudio(48000)
+    private var full = false
+    private var frames = 0
+    var sensitivity = 1
+    fun arm() { reset(); full = true }
     private var controlResult=""
+    private var wakeFrames = 0
+    private val wakePrefix = Regex("^(hey|okay|ok) music( |$)")
     fun accept(audio: ShortArray,count: Int): VoiceTranscript {
-        if(controls.acceptWaveForm(audio,count))controlResult=controls.result
-        if(!speech.acceptWaveForm(audio,count))return VoiceTranscript(false,JSONObject(speech.partialResult).optString("partial"))
+        val finalControl = controls.acceptWaveForm(audio, count)
+        if (finalControl) controlResult = controls.result
+        val hint = if (finalControl) JSONObject(controlResult).optString("text")
+            else JSONObject(controls.partialResult).optString("partial")
+        val complete = if (!full) {
+            preroll.add(audio, count)
+            val match = wakePrefix.containsMatchIn(hint)
+            frames = if (match) frames + 1 else 0
+            if (!match || (!finalControl && frames < 3 - sensitivity.coerceIn(0, 2))) {
+                if (finalControl) preroll.clear()
+                return VoiceTranscript(false, "")
+            }
+            full = true
+            val onset = preroll.take()
+            speech.acceptWaveForm(onset, onset.size)
+        } else speech.acceptWaveForm(audio, count)
+        if (!complete) {
+            val plain = JSONObject(speech.partialResult).optString("partial")
+            // A stable grammar hypothesis can lower the music early. The gate still
+            // requires a final wake phrase before any command may run.
+            if (wakePrefix.containsMatchIn(plain)) return VoiceTranscript(false, plain)
+            wakeFrames = if (wakePrefix.containsMatchIn(hint)) wakeFrames + 1 else 0
+            return VoiceTranscript(false, if (wakeFrames >= 2) hint else plain)
+        }
+        wakeFrames = 0
         val spoken=JSONObject(speech.result)
         val plain=spoken.optString("text")
         val partial=JSONObject(controls.partialResult)
@@ -33,7 +65,7 @@ class OfflineVoiceDecoder(model: Model,private val onResult: (String,String,Stri
         val tail=controls.finalResult
         return VoiceTranscript(true,choose(plain,if(JSONObject(tail).optString("text").isNotBlank())tail else controlResult))
     }
-    fun reset(){speech.reset();controls.reset();controlResult=""}
+    fun reset(){preroll.clear(); full=false; frames=0; wakeFrames=0;speech.reset();controls.reset();controlResult=""}
     override fun close(){controls.close();speech.close()}
     private fun overlap(first: JSONObject,second: JSONObject): Double {
         val a=first.optJSONArray("result")?:return 0.0
@@ -43,26 +75,30 @@ class OfflineVoiceDecoder(model: Model,private val onResult: (String,String,Stri
         val end=minOf(a.getJSONObject(a.length()-1).optDouble("end"),b.getJSONObject(b.length()-1).optDouble("end"))
         return (end-start).coerceAtLeast(0.0)
     }
-    private fun choose(plain: String,json: String): String {
-        if(json.isBlank())return plain
-        val result=JSONObject(json);val candidate=result.optString("text")
-        val withoutWake: (String)->String={it.replace(Regex("^(?:hey|okay|ok) music\\s*"),"").trim()}
-        val original=withoutWake(plain)
-        if(Regex("^(?:hey|okay|ok) music$").matches(plain))return plain
-        // Explicit song/search requests keep the unrestricted title and artist.
-        if(original.startsWith("play ")&&original !in listOf("play music","play the music")||original.startsWith("search ")||original.startsWith("find ")||original.startsWith("listen to "))return plain
-        val request=parseVoiceCommand(withoutWake(candidate))
-        val wakeOnly=Regex("^(?:hey|okay|ok) music$").matches(candidate)
-        if(candidate.contains("[unk]")||request is VoiceCommand.PlaySong||request is VoiceCommand.Search||request==VoiceCommand.Help&&!wakeOnly)return plain
-        val words=result.optJSONArray("result")?:return plain
-        if(words.length()==0)return plain
-        val confidence=(0 until words.length()).map{words.getJSONObject(it).optDouble("conf")}.average()
-        return if(confidence>=0.85)candidate else plain
+    private fun choose(plain: String, json: String): String {
+        if (json.isBlank() || plain.isBlank()) return plain
+        val result = JSONObject(json)
+        val candidate = result.optString("text")
+        val words = result.optJSONArray("result") ?: return plain
+        val verbIndex = if (wakePrefix.containsMatchIn(candidate)) 2 else 0
+        val verb = words.optJSONObject(verbIndex) ?: return plain
+        if (verb.optDouble("conf", 0.0) < .85) return plain
+        // Preserve the original wake boundary and the unrestricted title.
+        // Grammar alone must never create a wake phrase or replace an utterance.
+        return recognizedSpeech(plain, listOf(candidate))
     }
     companion object {
         private fun grammar(): String {
-            val commands=listOf("pause","pause music","pause the music","resume","resume music","play","play music","play the music","stop","stop music","next","next song","skip","skip song","previous","previous song","restart song","shuffle","shuffle on","shuffle off","turn on shuffle","turn off shuffle","repeat all","repeat one","repeat this song","repeat off","go home","open home","open library","open search","open queue","open player","open settings","cancel timer","cancel sleep timer")
-            val all=commands+listOf("stop listening","turn off voice assistant","turn off wake word","like this song","save this song","add to liked songs","unlike this song","remove from liked songs")
+            val commands=listOf("play [unk]", "pause","pause music","pause the music","resume","resume music","play","play music","play the music","stop","stop music","next","next song","skip","skip song","previous","previous song","restart song","shuffle","shuffle on","shuffle off","turn on shuffle","turn off shuffle","repeat all","repeat one","repeat this song","repeat off","go home","open home","open library","open downloads","open liked songs","open search","open queue","open player","open settings","cancel timer","cancel sleep timer")
+            val collections = listOf("play my liked songs", "play liked songs", "shuffle my liked songs",
+            "play my downloads", "shuffle my downloads", "play my recent songs", "play similar songs",
+            "what song is this", "what is playing", "what song is playing", "what is next",
+            "how much time is left", "volume up", "volume down", "turn it up", "turn it down",
+            "play a song", "play a playlist", "play an album", "pause this song", "skip this track", "play it again", "cancel", "never mind", "help")
+        val volume = listOf("lower volume", "reduce volume", "raise volume", "increase volume",
+            "decrease volume", "slightly lower volume", "turn the volume down", "turn the volume up",
+            "make it louder", "make it softer", "too loud", "too quiet")
+        val all=commands+collections+volume+listOf("stop listening","turn off voice assistant","turn off wake word","like this song","save this song","add to liked songs","unlike this song","remove from liked songs")
             return JSONArray(listOf("hey music","okay music","[unk]")+all+all.map{"hey music $it"}).toString()
         }
     }

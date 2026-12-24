@@ -46,6 +46,8 @@ interface LibraryDao {
     @Query("SELECT EXISTS(SELECT 1 FROM favourites WHERE trackId=:id)") suspend fun isLiked(id: String): Boolean
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun like(favourite: FavouriteEntity)
     @Query("DELETE FROM favourites WHERE trackId = :id") suspend fun unlike(id: String)
+    @Query("SELECT songs.* FROM songs JOIN history ON songs.id=history.trackId ORDER BY history.playCount DESC, history.lastPlayed DESC LIMIT 100") suspend fun mostPlayed(): List<SongEntity>
+    @Query("SELECT songs.* FROM songs JOIN history ON songs.id=history.trackId WHERE lastPlayed>=:start AND lastPlayed<:end ORDER BY lastPlayed DESC LIMIT 100") suspend fun playedBetween(start: Long,end: Long): List<SongEntity>
     @Query("SELECT * FROM history ORDER BY lastPlayed DESC LIMIT 50") fun history(): Flow<List<HistoryEntity>>
     @Query("INSERT INTO history(trackId,lastPlayed,playCount) VALUES(:id,:at,1) ON CONFLICT(trackId) DO UPDATE SET lastPlayed=:at, playCount=playCount+1") suspend fun record(id: String, at: Long)
     @Query("SELECT * FROM artists") fun artists(): Flow<List<ArtistEntity>>

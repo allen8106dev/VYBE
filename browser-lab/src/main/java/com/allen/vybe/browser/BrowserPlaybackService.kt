@@ -158,7 +158,14 @@ class BrowserPlaybackService : MediaBrowserService() {
     fun remove(at: Int) { val changed=musicQueue.remove(at);if(queue.isEmpty())command("stop") else if(changed)navigate() else publish() }
     fun clearUpcoming() { musicQueue.clearUpcoming();autoplaySuppressed=true;suggestedSongs=emptyList();pendingNext=false;queueVersion++;publish() }
     fun clearSuggestedSongs() { suggestedSongs=emptyList();pendingNext=false;publish() }
+    var sleepTracks = 0
+        private set
+    fun sleepAfterTracks(count: Int) {
+        sleep(0)
+        sleepTracks = count.coerceIn(0, 100)
+    }
     fun sleep(minutes: Int) {
+        sleepTracks = 0
         handler.removeCallbacks(sleepAction);sleepUntil=if(minutes>0)SystemClock.elapsedRealtime()+minutes.coerceAtMost(180)*60000L else 0
         if(sleepUntil>0)handler.postDelayed(sleepAction,sleepUntil-SystemClock.elapsedRealtime());publish()
     }
@@ -424,7 +431,7 @@ class BrowserPlaybackService : MediaBrowserService() {
                 wantsPlayback = false; restorePosition = null; browserNeedsReload = false
                 offline = null
                 script("m.pause();"); web.stopLoading(); musicQueue.clear(); playing = false; pending = ""; pendingNavigation = false
-                handler.removeCallbacks(sleepAction);sleepUntil=0
+                sleepTracks=0; handler.removeCallbacks(sleepAction);sleepUntil=0
                 unmuteOnStart = false; generation++; evaluationId++; evaluating = false; observedAt = 0; lastPosition = 0; duration = 0
                 updateWake(false)
                 queueNames = emptyList()
@@ -470,11 +477,35 @@ class BrowserPlaybackService : MediaBrowserService() {
     }
     private fun requestSearch(query: String?,extras: Bundle?,play: Boolean) {
         val term=query?.trim()?.take(200).orEmpty().ifBlank {
-            listOf(extras?.getString("android.intent.extra.title"),extras?.getString("android.intent.extra.artist")).filterNotNull().joinToString(" ").take(200)
+            val title = extras?.getString("android.intent.extra.title").orEmpty()
+            val artist = extras?.getString("android.intent.extra.artist").orEmpty()
+            val value = listOf(title, artist).filter(String::isNotBlank).joinToString(" by ").take(200)
+            if (play && value.isNotEmpty()) "play the song called $value" else value
         }
         if(term.isBlank()){if(play)command("play");return}
         searchRequest?.invoke(this,term,play) ?: reportError("Open RiffPlum to connect your music account.")
     }
+    private var listeningForSpeech = false
+
+    // Duck only this media element. Never change the device volume or resume a paused song.
+    fun voiceCapture(active: Boolean) {
+        if (dead) return
+        listeningForSpeech = active
+        val factor = getSharedPreferences("voice", 0).getFloat("duck", .10f).coerceIn(.05f, 1f)
+        script("""
+            const active=$active;
+            if(active && m.riffPreviousVolume===undefined)m.riffPreviousVolume=m.volume;
+            if(m.riffPreviousVolume===undefined)return;
+            clearInterval(m.riffRamp);
+            const from=m.volume, to=m.riffPreviousVolume*(active?$factor:1);
+            let step=0;
+            m.riffRamp=setInterval(()=>{
+                m.volume=Math.max(0,Math.min(1,from+(to-from)*(++step/6)));
+                if(step>=6){clearInterval(m.riffRamp);if(!active)delete m.riffPreviousVolume;}
+            },20);
+        """.trimIndent())
+    }
+
     private fun script(body: String) {
         // Fixed commands only; no data from pages or search titles is interpolated.
         web.evaluateJavascript("(()=>{const m=(document.querySelector('video.html5-main-video')||document.querySelector('video,audio'));if(m){$body}})()", null)
@@ -494,6 +525,7 @@ class BrowserPlaybackService : MediaBrowserService() {
                     return
                 }
             }
+            if (listeningForSpeech && present && data.optDouble("volume") > getSharedPreferences("voice", 0).getFloat("duck", .10f) + .01) voiceCapture(true)
             val avatar = data.optString("avatar")
             if (Uri.parse(avatar).let { it.scheme == "https" && it.host == "yt3.ggpht.com" || it.scheme == "https" && it.host == "yt3.googleusercontent.com" }) artistImage = avatar
             if (present && unmuteOnStart && data.optInt("ready") >= 2 && !data.optBoolean("paused", true)) {
@@ -517,6 +549,10 @@ class BrowserPlaybackService : MediaBrowserService() {
             if(playing)musicQueue.current?.let { songObserved?.invoke(it) }
             if(data.optBoolean("ended")&&!handledEnd){
                 handledEnd=true
+                if (wantsPlayback && sleepTracks > 0 && --sleepTracks == 0) {
+                    command("pause")
+                    return
+                }
                 if(wantsPlayback) {
                     if(musicQueue.repeat==2){script("m.currentTime=0;m.play().catch(()=>{});")}
                     else if(musicQueue.next(true))navigate()

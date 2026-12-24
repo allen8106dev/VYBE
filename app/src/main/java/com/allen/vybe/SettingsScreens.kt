@@ -40,8 +40,8 @@ fun SettingsScreen(vm: MuseViewModel,back: ()->Unit,connect: ()->Unit,disconnect
             Card(shape=RoundedCornerShape(26.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)) {
                 Column(Modifier.fillMaxWidth().padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Rounded.AccountCircle,null,Modifier.size(44.dp),tint=MaterialTheme.colorScheme.primary)
-                    Text(if(account.connected)"You're connected" else "Your music, connected",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
-                    Text(if(account.connected)account.name ?: "YouTube account connected" else "Connect YouTube to find songs and bring your playlists along.",color=Muted)
+                    Text(if(account.connected)"Signed in as" else "Your music, connected",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+                    Text(if(account.connected)account.name ?: "Choose your Google account" else "Connect YouTube to find songs and bring your playlists along.",color=Muted)
                     if(account.loading)LinearProgressIndicator(Modifier.fillMaxWidth())
                     account.error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
                     if(account.connected) {

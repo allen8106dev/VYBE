@@ -96,7 +96,7 @@ fun BrowserEngineHost(engine: BrowserPlaybackService?) {
 }
 
 @Composable
-fun BrowserPlayerScreen(engine: BrowserPlaybackService?, player: BrowserPlayerState, onBack: () -> Unit, onMore: ((com.allen.vybe.domain.Track)->Unit)? = null, openQueue: (()->Unit)? = null,liked: Boolean=false,onLike: (()->Unit)?=null,onAddToPlaylist: (()->Unit)?=null,liveProgress: Boolean=false,reducedMotion: Boolean=false) {
+fun BrowserPlayerScreen(engine: BrowserPlaybackService?, player: BrowserPlayerState, onBack: () -> Unit, onMore: ((com.allen.vybe.domain.Track)->Unit)? = null, openQueue: (()->Unit)? = null,liked: Boolean=false,onLike: (()->Unit)?=null,onAddToPlaylist: (()->Unit)?=null,liveProgress: Boolean=false,reducedMotion: Boolean=false,onVoice: (() -> Unit)? = null) {
     val context = androidx.compose.ui.platform.LocalContext.current
     fun lyricsFile(id: String) = java.io.File(context.filesDir, "lyrics-${id.takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,32}")) } ?: "unknown"}.lrc")
         var showQueue by remember { mutableStateOf(false) }
@@ -211,6 +211,7 @@ fun BrowserPlayerScreen(engine: BrowserPlaybackService?, player: BrowserPlayerSt
                     }
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
                         ActionIcon(Icons.AutoMirrored.Rounded.QueueMusic,"Open queue, ${player.count} songs"){if(openQueue!=null)openQueue() else showQueue=true}
+                        if (onVoice != null) ActionIcon(Icons.Rounded.Mic, "Voice assistant", click = onVoice)
                         ActionIcon(Icons.Rounded.Bedtime,if(player.sleepUntil>0)"Sleep timer on" else "Sleep timer",tint=if(player.sleepUntil>0)MaterialTheme.colorScheme.primary else Muted){showTimer=true}
                     }
                     player.error?.let { Text(it,color=MaterialTheme.colorScheme.error);TextButton(onClick={engine?.command("play")}){Text("Try playback again")} }
@@ -274,12 +275,12 @@ fun FullScreenLyrics(title: String,artist: String,lines: List<LyricLine>,plain: 
 
 
 @Composable
-fun ConnectedBrowserPlayerScreen(engine: BrowserPlaybackService?, onBack: () -> Unit, onMore: ((com.allen.vybe.domain.Track)->Unit)? = null, openQueue: (()->Unit)? = null,vm: MuseViewModel?=null,addToPlaylist: ((com.allen.vybe.domain.Track)->Unit)?=null) {
+fun ConnectedBrowserPlayerScreen(engine: BrowserPlaybackService?, onBack: () -> Unit, onMore: ((com.allen.vybe.domain.Track)->Unit)? = null, openQueue: (()->Unit)? = null,vm: MuseViewModel?=null,addToPlaylist: ((com.allen.vybe.domain.Track)->Unit)?=null, onVoice: (() -> Unit)? = null) {
     val player by BrowserPlaybackService.presentation.collectAsStateWithLifecycle(initialValue = BrowserPlaybackService.latest.presentation())
     val reducedMotion = vm?.reducedMotion?.collectAsStateWithLifecycle()?.value ?: false
     val likes=vm?.favourites?.collectAsStateWithLifecycle()?.value.orEmpty()
     val song=player.songs.getOrNull(player.index)?.let { vm?.music?.libraryTrack(it) ?: it.track() }
-    BrowserPlayerScreen(engine,player,onBack,if (song == null || onMore == null) null else { _ -> onMore(song) },openQueue,song?.id in likes,if(vm!=null&&song!=null)({vm.like(song)})else null,if(addToPlaylist!=null&&song!=null)({addToPlaylist(song)})else null,liveProgress=true,reducedMotion=reducedMotion)
+    BrowserPlayerScreen(engine,player,onBack,if (song == null || onMore == null) null else { _ -> onMore(song) },openQueue,song?.id in likes,if(vm!=null&&song!=null)({vm.like(song)})else null,if(addToPlaylist!=null&&song!=null)({addToPlaylist(song)})else null,liveProgress=true,reducedMotion=reducedMotion,onVoice=onVoice)
 }
 
 @Composable

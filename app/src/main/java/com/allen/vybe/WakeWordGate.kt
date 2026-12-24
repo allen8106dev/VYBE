@@ -8,7 +8,8 @@ class WakeWordGate {
     private var confirmed=false
     var listening=false
         private set
-    fun arm(now: Long) {listening=true;confirmed=true;until=now+12_000;cooldown=0}
+    fun reset() { listening=false; confirmed=false; until=0; cooldown=0 }
+    fun arm(now: Long, seconds: Int = 12) {listening=true;confirmed=true;until=now+seconds.coerceIn(4,15)*1000L;cooldown=0}
     fun partial(text: String,now: Long): Boolean {
         expire(now)
         if(now<cooldown||listening||!wake.containsMatchIn(text.trim()))return false

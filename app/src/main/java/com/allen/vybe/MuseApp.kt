@@ -93,7 +93,7 @@ fun MuseApp(vm: MuseViewModel,onConnect: ()->Unit,onDisconnect: ()->Unit,onSwitc
     LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it);vm.clearMessage() } }
     LaunchedEffect(musicMessage) { musicMessage?.let { snackbar.showSnackbar(it);vm.music.clearMessage() } }
     LaunchedEffect(incomingSearch) { if(incomingSearch>handledSearch){handledSearch=incomingSearch;go("search")} }
-    val phoneVoiceSearch=rememberSongVoiceSearch(onSong=vm.music::handleVoice,onError=vm::notify)
+    val phoneVoiceSearch=rememberSongVoiceSearch(onSong=vm.music::handleVoice,onError=vm::notify,onListening=vm.music::phoneListening)
     val voiceSearch: ()->Unit={
         if(WakeVoiceService.state.value.enabled)context.startService(Intent(context,WakeVoiceService::class.java).setAction(WakeVoiceService.ARM))
         else phoneVoiceSearch()
@@ -174,7 +174,7 @@ fun MuseApp(vm: MuseViewModel,onConnect: ()->Unit,onDisconnect: ()->Unit,onSwitc
                 ) { destination ->
                 screenState.SaveableStateProvider(destination) {
                 when {
-                    destination=="home" -> HomeScreen(vm,{go("settings")},{query->if(query.isNotBlank())vm.search(query);go("search")},play,{options=it},{tab->if(tab=="Liked songs")go("liked") else openDownloads(false)},voiceSearch,::requestYoutubeConnection,{go("getting-started")})
+                    destination=="home" -> HomeScreen(vm,{go("settings")},{query->if(query.isNotBlank())vm.search(query);go("search")},play,{options=it},{tab->if(tab=="Liked songs")go("liked") else openDownloads(false)},voiceSearch,::requestYoutubeConnection,{go("getting-started")},onSwitchAccount)
                     destination=="search" -> SearchScreen(vm,play,{options=it},{open("https://www.youtube.com/channel/$it")},{requestYoutubeConnection()},onVoice=voiceSearch)
                     destination=="library" -> LibraryScreen(vm,{go("playlist/${it.id}/${it.cloud}")},{go("liked")},::requestYoutubeConnection,::openDownloads,onSwitchAccount)
                     destination=="liked" -> LikedSongsScreen(vm,::back,{options=it})
@@ -185,7 +185,7 @@ fun MuseApp(vm: MuseViewModel,onConnect: ()->Unit,onDisconnect: ()->Unit,onSwitc
                         LaunchedEffect(destination) {vm.select(parts.getOrElse(1){""})}
                         PlaylistScreen(vm,::back,{tracks,index,shuffle->vm.play(tracks,index,shuffle,stopAtEnd=true)},{options=it},{go("search")})
                     }
-                    destination=="browser-player" -> ConnectedBrowserPlayerScreen(engine,::back,{options=it},{go("queue")},vm,{adding=it})
+                    destination=="browser-player" -> ConnectedBrowserPlayerScreen(engine,::back,{options=it},{go("queue")},vm,{adding=it},voiceSearch)
                     destination=="queue" -> MusicQueueScreen(engine,::back)
                     destination=="settings" -> SettingsScreen(vm,::back,::requestYoutubeConnection,onDisconnect,{go("browser")},::open,{go("getting-started")},onSwitchAccount)
                     destination=="browser" -> BrowserScreen(::back)
@@ -195,6 +195,7 @@ fun MuseApp(vm: MuseViewModel,onConnect: ()->Unit,onDisconnect: ()->Unit,onSwitc
             }
         }
         }
+        AssistantOverlay { vm.music.handleVoice("cancel") }
     }
     }
     options?.let { track -> SongActions(vm,track,{options=null},{adding=track;options=null}) { selected ->
@@ -210,7 +211,7 @@ fun MuseApp(vm: MuseViewModel,onConnect: ()->Unit,onDisconnect: ()->Unit,onSwitc
 
 
 @Composable
-fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play: (Track)->Unit,more: (Track)->Unit,library: (String)->Unit,voice: ()->Unit={},connect: ()->Unit=settings,guide: ()->Unit={}) {
+fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play: (Track)->Unit,more: (Track)->Unit,library: (String)->Unit,voice: ()->Unit={},connect: ()->Unit=settings,guide: ()->Unit={},switchAccount: ()->Unit=settings) {
     val recent by vm.recentSongs.collectAsStateWithLifecycle()
     val liked by vm.likedSongs.collectAsStateWithLifecycle()
     val account by vm.account.collectAsStateWithLifecycle()
@@ -219,7 +220,7 @@ fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play:
             RecommendationPolicy.collections(recent, liked).filter { it.size >= 2 }.take(12)
         }
     }
-    var albumQuery by rememberSaveable { mutableStateOf<String?>(null) }
+    var artistMix by remember { mutableStateOf<List<Track>?>(null) }
     val feedState = rememberLazyListState()
     val recommendations by vm.music.recommendations.collectAsStateWithLifecycle()
     val queueActive by remember {
@@ -231,13 +232,16 @@ fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play:
         if(account.connected && !queueActive)
             vm.music.refreshRecommendations(recent.firstOrNull() ?: liked.firstOrNull())
     }
-    albumQuery?.let {
-        AlbumBrowser(vm, it, more) { albumQuery = null }
+    artistMix?.let { songs ->
+        val first = songs.first()
+        val mix = AlbumPlaylist(first.id, RecommendationPolicy.artistName(first.artist),
+            "Likes and recent plays", first.artistArtworkUri ?: first.artworkUri ?: youtubeArtwork(first.id))
+        CollectionTracks(vm, mix, songs, more, mix = true) { artistMix = null }
         return
     }
     LazyColumn(Modifier.fillMaxSize(),state=feedState,contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         item {
-            Row(Modifier.fillMaxWidth().padding(bottom=20.dp),verticalAlignment=Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(bottom=if(account.connected) 0.dp else 20.dp),verticalAlignment=Alignment.CenterVertically) {
                 Image(
                     painter = painterResource(R.drawable.riffplum_logo),
                     contentDescription = null,
@@ -247,6 +251,7 @@ fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play:
                 ActionIcon(Icons.Rounded.Mic,"Voice assistant",click=voice)
                 ActionIcon(Icons.Rounded.Settings,"Settings",click=settings)
             }
+            if (account.connected) AccountSwitcher(account, switchAccount)
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Brush.linearGradient(listOf(Color(0xFF281239),Color(0xFF181020),Color(0xFF15101D)))).padding(24.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
                 Text("YOUR LISTENING SPACE",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.secondary,letterSpacing=1.2.sp)
                 Text(stringResource(R.string.brand_tagline),style=MaterialTheme.typography.displaySmall,fontWeight=FontWeight.Bold,lineHeight=40.sp)
@@ -283,8 +288,8 @@ fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play:
                 items(collections, key = { it.first().id }) { songs ->
                     val first = songs.first()
                     val artist = RecommendationPolicy.artistName(first.artist)
-                    Column(Modifier.width(148.dp)) {
-                        Surface(onClick = { vm.play(songs) }, shape = RoundedCornerShape(20.dp)) {
+                    Column(Modifier.width(148.dp).clickable { artistMix = songs }) {
+                        Surface(shape = RoundedCornerShape(20.dp)) {
                             Box(Modifier.size(148.dp)) {
                                 RemoteArtwork(first.artistArtworkUri ?: first.artworkUri ?: youtubeArtwork(first.id),
                                     artist, Modifier.fillMaxSize(), 320)
@@ -292,14 +297,13 @@ fun HomeScreen(vm: MuseViewModel,settings: ()->Unit,search: (String)->Unit,play:
                                     listOf(Color.Transparent, Color.Black.copy(alpha = .85f)))))
                                 Row(Modifier.align(Alignment.BottomStart).padding(10.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Rounded.PlayArrow, "Play mix", tint = Color.White)
+                                    Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = Color.White)
                                     Text("${songs.size} songs", color = Color.White)
                                 }
                             }
                         }
                         Text(artist, Modifier.padding(top = 6.dp), maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
-                        if (account.connected) TextButton(onClick = { albumQuery = artist }) { Text("Find albums") }
                     }
                 }
             }

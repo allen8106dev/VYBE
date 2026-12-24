@@ -22,7 +22,7 @@ class VoiceCommandTest {
     @Test fun songRequestsKeepTitleAndArtist() {
         assertEquals(VoiceCommand.PlaySong("Believer by Imagine Dragons"),parseVoiceCommand("Please play Believer by Imagine Dragons"))
         assertEquals(VoiceCommand.Search("Coldplay"),parseVoiceCommand("search for Coldplay"))
-        assertEquals(VoiceCommand.PlaySong("Don't Stop Me Now"),parseVoiceCommand("Don't Stop Me Now"))
+        assertEquals(VoiceCommand.PlaySong("Don't Stop Me Now"),parseVoiceCommand("play Don't Stop Me Now"))
         assertEquals(VoiceCommand.PlaySong("Next To Me"),parseVoiceCommand("play Next To Me"))
     }
     @Test fun wakeIsRequiredAndCommandRunsOnce() {

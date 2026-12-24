@@ -15,14 +15,13 @@ class MuseApplication : Application() {
     val database by lazy { Room.databaseBuilder(this, MuseDatabase::class.java, "muse.db").addMigrations(MuseDatabase.MIGRATION_1_2).build() }
     val preferences by lazy { MusePreferences(this) }
     private val accountPrefs by lazy { getSharedPreferences("youtube_connection", MODE_PRIVATE) }
-    var restoreAccount: Boolean
-        get() = accountPrefs.getBoolean("restore", true)
-        set(value) { accountPrefs.edit().putBoolean("restore", value).apply() }
+    val restoreAccount: Boolean
+        get() = accountPrefs.getBoolean("restore", false) && !selectedAccountName.isNullOrBlank()
 
     val selectedAccountName: String? get() = accountPrefs.getString("selected", null)
 
     fun rememberAccount(name: String?) {
-        accountPrefs.edit().putString("selected", name).putBoolean("restore", true).apply()
+        accountPrefs.edit().putString("selected", name).putBoolean("restore", !name.isNullOrBlank()).apply()
     }
 
     suspend fun googleGrant(name: String? = selectedAccountName) = Identity.getAuthorizationClient(this).authorize(
@@ -45,5 +44,6 @@ class MuseApplication : Application() {
             }
         }
     }
+    internal val imports by lazy { PlaylistImports(this) }
     val music by lazy { MusicController(this) }
 }

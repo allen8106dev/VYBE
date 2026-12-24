@@ -89,7 +89,11 @@ class MainActivity : ComponentActivity() {
         if(intent.action==ACTION_VOICE_SEARCH){incomingSearch++;incomingVoice++;return}
         if(intent.action==android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH||intent.action==Intent.ACTION_SEARCH){
             val query=intent.getStringExtra(android.app.SearchManager.QUERY)?.trim()?.take(200).orEmpty().ifBlank {
-                listOf(intent.getStringExtra(android.provider.MediaStore.EXTRA_MEDIA_TITLE),intent.getStringExtra(android.provider.MediaStore.EXTRA_MEDIA_ARTIST)).filterNotNull().joinToString(" ").take(200)
+                val title = intent.getStringExtra(android.provider.MediaStore.EXTRA_MEDIA_TITLE).orEmpty()
+                val artist = intent.getStringExtra(android.provider.MediaStore.EXTRA_MEDIA_ARTIST).orEmpty()
+                val term = listOf(title, artist).filter(String::isNotBlank).joinToString(" by ").take(200)
+                if (term.isNotEmpty() && intent.action == android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+                    "play the song called $term" else term
             }
             if(query.isNotBlank()){
                 incomingSearch++
